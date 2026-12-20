@@ -1,0 +1,9 @@
+name = "Renoviz"
+tagline = "Turn renovation blueprints into interactive 3D client experiences."
+status = "active"           # idea | active | paused | finished
+group = "web-apps"
+started = 2026-11-20
+last_touched = 2026-12-08
+progress = 0                # 0-100, optional; leave 0 to let the app estimate from goals.md
+repo = "https://github.com/Khobman/renoviz"
+links = []

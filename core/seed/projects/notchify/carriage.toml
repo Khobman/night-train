@@ -1,0 +1,9 @@
+name = "Notchify"
+tagline = "A notch player, menu bar player and widgets for Spotify."
+status = "active"           # idea | active | paused | finished
+group = "mac-apps"
+started = 2026-12-06
+last_touched = 2026-12-08
+progress = 0                # 0-100, optional; leave 0 to let the app estimate from goals.md
+repo = "https://github.com/Khobman/Notchify"
+links = []
