@@ -110,8 +110,7 @@ export function skySVG(w, now) {
   const starAlpha = Math.max(0, 1 - p.light * 1.8);
   let stars = "";
   for (let i = 0; i < Math.round(w / 9); i++) {
-    const tw = r() < 0.2 ? ` class="twinkle" style="animation-delay:${f(r() * 4)}s"` : "";
-    stars += `<circle cx="${f(r() * w)}" cy="${f(H - VH + r() * (240 + VH - H))}" r="${[0.8, 1.1, 1.4][Math.floor(r() * 3)]}" opacity="${[0.5, 0.8, 1][Math.floor(r() * 3)]}"${tw}/>`;
+    stars += `<circle cx="${f(r() * w)}" cy="${f(H - VH + r() * (240 + VH - H))}" r="${[0.8, 1.1, 1.4][Math.floor(r() * 3)]}" opacity="${[0.5, 0.8, 1][Math.floor(r() * 3)]}"/>`;
   }
   const b = bodyPos(w, now);
   const body = b.sun
@@ -206,8 +205,6 @@ function midContent(stage, now) {
   return g;
 }
 
-export function farSVG(stage, now) { return strip(farContent(stage, now)); }
-export function midSVG(stage, now) { return strip(midContent(stage, now)); }
 
 /** The view from a compartment window: sky, mountains and forest. */
 export function windowSVG(stage, now) {
@@ -218,7 +215,7 @@ export function windowSVG(stage, now) {
 }
 
 /** The stone viaduct, as in the concept: snowy deck, dark arches. */
-export function viaductSVG(now) {
+function viaContent(now) {
   const p = palette(now);
   let g = `<rect x="0" y="${RAIL + 2}" width="${TILE}" height="26" fill="${p.deck}"/>`;
   g += `<rect x="0" y="${RAIL - 2}" width="${TILE}" height="6" fill="${p.winter ? p.snow : p.joint}"/>`;
@@ -230,11 +227,25 @@ export function viaductSVG(now) {
   let joints = "";
   for (let x = 0; x < TILE; x += 26) joints += `M${x} 386 V404 `;
   g += `<path d="${joints}" stroke="${p.joint}" stroke-width="1.5"/>`;
-  return strip(g);
+  return g;
 }
 
-function strip(content) {
-  return `<svg viewBox="0 ${H - VH} ${TILE} ${VH}" preserveAspectRatio="xMinYMax meet" class="tile">${content}</svg>`;
+/** Vertical extent of each scrolling strip, in scene units. Cropping keeps the images small. */
+export const STRIPS = {
+  far: { y0: 60, y1: 352 },
+  mid: { y0: 280, y1: 580 },
+  via: { y0: 368, y1: 482 },
+};
+
+/**
+ * One scrolling strip as a standalone SVG document, sized in device pixels.
+ * The app turns it into an image once and slides that image along a canvas,
+ * which WebKit handles far more smoothly than animating huge SVG layers.
+ */
+export function stripMarkup(key, stage, now, pxW, pxH) {
+  const content = key === "far" ? farContent(stage, now) : key === "mid" ? midContent(stage, now) : viaContent(now);
+  const { y0, y1 } = STRIPS[key];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pxW}" height="${pxH}" viewBox="0 ${y0} ${TILE} ${y1 - y0}" preserveAspectRatio="none">${content}</svg>`;
 }
 
 // ---------- the train ----------
@@ -278,8 +289,6 @@ function coach(p, w, kind) {
     g += wheels([26, w - 26], 8, "#2A3050");
     return g;
   }
-  // Light spilling under a lively carriage.
-  if (p.lit || kind === "finished") g += `<rect x="0" y="${BOTTOM}" width="${w}" height="20" fill="#FFC46B" opacity=".14" filter="url(#f-soft)"/>`;
   g += `<g class="body">`;
   g += `<rect x="0" y="${TOP}" width="${w}" height="64" rx="9" fill="${liv}"/>`;
   g += `<rect x="4" y="${TOP - 8}" width="${w - 8}" height="12" rx="6" fill="#1E2236"/>`;
@@ -293,8 +302,8 @@ function coach(p, w, kind) {
       continue;
     }
     const pane = kind === "finished" ? "#FFE3A0" : p.lit ? "#FFC46B" : "#E8A65A";
-    const glow = p.lit || kind === "finished" ? ` filter="url(#f-glow)" class="glow"` : "";
-    g += `<rect x="${wx}" y="312" width="30" height="26" rx="4" fill="${pane}"${glow}/>`;
+    if (p.lit || kind === "finished") g += `<rect x="${wx - 10}" y="302" width="50" height="46" fill="url(#g-halo)" class="glow"/>`;
+    g += `<rect x="${wx}" y="312" width="30" height="26" rx="4" fill="${pane}"/>`;
     if (r() < 0.8) g += detail(DETAILS[Math.floor(r() * DETAILS.length)], wx);
   }
   if (kind === "finished") {
@@ -311,24 +320,25 @@ function engine(p) {
   g += `<g class="body">`;
   g += `<path d="M0 364 L0 300 Q0 282 18 282 L90 282 L90 300 L150 300 Q172 300 176 330 L180 364 Z" fill="#2A2E44"/>`;
   g += `<rect x="6" y="276" width="88" height="10" rx="5" fill="${p.__roof}"/>`;
-  g += `<rect x="14" y="294" width="30" height="26" rx="4" fill="#FFC46B" filter="url(#f-glow)" class="glow"/><rect x="52" y="294" width="30" height="26" rx="4" fill="#FFC46B" filter="url(#f-glow)" class="glow"/>`;
+  g += `<rect x="4" y="284" width="88" height="46" fill="url(#g-halo)" class="glow"/>`;
+  g += `<rect x="14" y="294" width="30" height="26" rx="4" fill="#FFC46B"/><rect x="52" y="294" width="30" height="26" rx="4" fill="#FFC46B"/>`;
   g += `<circle cx="67" cy="305" r="4" fill="#5A3A28"/><path d="M60 320 q7 -11 14 0 Z" fill="#5A3A28"/>`;
   g += `<rect x="120" y="270" width="18" height="30" fill="#2A2E44"/><rect x="116" y="266" width="26" height="6" fill="#3A3E58"/>`;
   g += `<rect x="0" y="346" width="180" height="4" fill="${mix(p.__livery, "#C44A4A", 0.5)}"/>`;
-  g += `<circle cx="176" cy="330" r="7" fill="#FFF0C0" filter="url(#f-glow)"/>`;
+  g += `<circle cx="176" cy="330" r="16" fill="url(#g-lamp)"/><circle cx="176" cy="330" r="7" fill="#FFF0C0"/>`;
   g += `</g>`;
   g += wheels([30, 80, 140], 11);
   // Soft steam clouds drifting back along the train.
   let puffs = "";
-  for (let i = 0; i < 7; i++) puffs += `<circle cx="129" cy="258" r="${14 + i * 2}" class="puff" style="animation-delay:${f(i * 0.9)}s"/>`;
-  g += `<g filter="url(#f-soft)" fill="#C9D0E8">${puffs}</g>`;
+  for (let i = 0; i < 7; i++) puffs += `<circle cx="129" cy="258" r="${16 + i * 2}" class="puff" style="animation-delay:${f(i * 0.9)}s"/>`;
+  g += `<g fill="url(#g-puff)">${puffs}</g>`;
   return g;
 }
 
 const DEFS = `<defs>
-  <filter id="f-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-  <filter id="f-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
-  <radialGradient id="g-halo"><stop offset="0" stop-color="#FFC46B" stop-opacity=".6"/><stop offset="1" stop-color="#FFC46B" stop-opacity="0"/></radialGradient>
+  <radialGradient id="g-lamp"><stop offset="0" stop-color="#FFF0C0" stop-opacity=".8"/><stop offset="1" stop-color="#FFF0C0" stop-opacity="0"/></radialGradient>
+  <radialGradient id="g-puff"><stop offset="0" stop-color="#C9D0E8" stop-opacity=".9"/><stop offset=".6" stop-color="#C9D0E8" stop-opacity=".5"/><stop offset="1" stop-color="#C9D0E8" stop-opacity="0"/></radialGradient>
+  <radialGradient id="g-halo"><stop offset="0" stop-color="#FFC46B" stop-opacity=".55"/><stop offset="1" stop-color="#FFC46B" stop-opacity="0"/></radialGradient>
   <linearGradient id="g-beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFE6A8" stop-opacity=".55"/><stop offset="1" stop-color="#FFE6A8" stop-opacity="0"/></linearGradient>
 </defs>`;
 

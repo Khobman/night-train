@@ -1,4 +1,4 @@
-import { VH, TILE, STAGES, skySVG, glintSVG, farSVG, midSVG, viaductSVG, trainSVG, stageFor, phase, season } from "./scene.js";
+import { H, VH, TILE, STAGES, STRIPS, skySVG, glintSVG, stripMarkup, trainSVG, stageFor, phase, season } from "./scene.js";
 import { insideHTML, ago } from "./inside.js";
 import { journeyHTML, years } from "./journey.js";
 import { startSound, stopSound } from "./sound.js";
@@ -42,14 +42,72 @@ function drawScene(force = false) {
   const skyW = (window.innerWidth * VH) / window.innerHeight;
   $("#sky").innerHTML = skySVG(skyW, n);
   $("#glint").innerHTML = glintSVG(skyW, n);
-  const tileW = `${(TILE * s).toFixed(1)}px`;
-  for (const [id, svg] of [["#far", farSVG(stage, n)], ["#mid", midSVG(stage, n)], ["#via", viaductSVG(n)]]) {
-    const el = $(id);
-    el.innerHTML = svg + svg;
-    el.querySelectorAll(".tile").forEach(t => { t.style.width = tileW; });
-  }
+  buildStrips(stage, n);
   $("#snow").hidden = season(n) !== "winter";
 }
+
+// ---------- scrolling scenery ----------
+// The far mountains, the forest and river, and the viaduct each become one
+// image, rendered once at screen resolution, then slide across a canvas.
+// Earlier versions animated very wide SVG layers with CSS; WebKit splits those
+// into tiles and dropped some of them whenever the page repainted, which made
+// parts of the scene vanish and reappear on every hover or click.
+
+const SPEEDS = { far: 300, mid: 110, via: 30 }; // seconds for one full tile
+const strips = {}; // key -> { img, y, h, w }
+let stripBuild = 0;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+async function buildStrips(stage, n) {
+  const build = ++stripBuild;
+  const s = scale();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const next = {};
+  await Promise.all(Object.keys(SPEEDS).map(async key => {
+    const { y0, y1 } = STRIPS[key];
+    const w = TILE * s, h = (y1 - y0) * s;
+    const img = new Image();
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(stripMarkup(key, stage, n, Math.round(w * dpr), Math.round(h * dpr)));
+    try { await img.decode(); } catch { return; }
+    next[key] = { img, y: (y0 - (H - VH)) * s, h, w };
+  }));
+  // Swap only when every new image is ready, so nothing ever blinks out.
+  if (build === stripBuild) Object.assign(strips, next);
+  paintScenery(performance.now());
+}
+
+const canvas = document.getElementById("scenery");
+const ctx = canvas.getContext("2d");
+let start = performance.now();
+
+function sizeCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(window.innerWidth * dpr);
+  canvas.height = Math.round(window.innerHeight * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function paintScenery(t) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  const secs = reducedMotion.matches ? 0 : (t - start) / 1000;
+  for (const key of ["far", "mid", "via"]) {
+    const st = strips[key];
+    if (!st) continue;
+    const off = ((secs * st.w) / SPEEDS[key]) % st.w;
+    for (let x = -off; x < window.innerWidth; x += st.w) {
+      ctx.drawImage(st.img, Math.round(x * dpr) / dpr, st.y, st.w, st.h);
+    }
+  }
+}
+
+function loop(t) {
+  // Rest while the carriage interior or the map covers the scene, or the window is hidden.
+  if (!document.hidden && !openSlug && mapYear === null) paintScenery(t);
+  requestAnimationFrame(loop);
+}
+sizeCanvas();
+requestAnimationFrame(loop);
 
 function drawTrain() {
   const { svg, width } = trainSVG(train, now());
@@ -259,7 +317,7 @@ scroller.addEventListener("scroll", hideTip, { passive: true });
 scroller.addEventListener("focusin", e => { if (e.target.classList.contains("car")) showTip(e.target); });
 scroller.addEventListener("focusout", hideTip);
 
-window.addEventListener("resize", () => { if (train) { drawScene(); drawTrain(); } });
+window.addEventListener("resize", () => { sizeCanvas(); if (train) { drawScene(); drawTrain(); } });
 setInterval(drawScene, 60_000);
 
 // Snowflakes, drawn once.
