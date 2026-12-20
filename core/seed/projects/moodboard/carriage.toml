@@ -1,9 +1,9 @@
 name = "Moodboard"
-tagline = "Soft, Pinterest-style desktop widgets for the Mac."
-status = "active"           # idea | active | paused | finished
+tagline = "Soft, Pinterest-style desktop widgets for a cozier Mac."
+status = "active"
 group = "mac-apps"
 started = 2026-12-07
-last_touched = 2026-12-08
-progress = 0                # 0-100, optional; leave 0 to let the app estimate from goals.md
+last_touched = 2026-12-07
+progress = 0
 repo = "https://github.com/Khobman/MoodBoard"
-links = []
+links = [ { label = "Previews", url = "https://github.com/Khobman/MoodBoard/tree/previews" } ]

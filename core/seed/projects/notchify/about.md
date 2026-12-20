@@ -1,5 +1,7 @@
 # What Notchify is
 
-Notchify is a native macOS companion for Spotify: a Dynamic-Island-style notch player, a menu bar player, interactive widgets and an experimental lock screen card. It uses Spotify's AppleScript interface, not private media APIs.
+A polished macOS companion for Spotify. It adds a Dynamic-Island-style player around the notch, a menu bar player, interactive desktop widgets, a lyrics drawer and an experimental lock screen card.
 
-Stack: Swift and SwiftUI, WidgetKit, XcodeGen.
+It talks to Spotify through AppleScript and Spotify's playback broadcast, so it needs no login and no private media APIs. The lock screen card is the one experimental part.
+
+Stack: Swift and SwiftUI, WidgetKit and App Intents, XcodeGen, GitHub Actions builds.

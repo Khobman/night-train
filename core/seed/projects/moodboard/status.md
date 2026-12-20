@@ -1,3 +1,3 @@
 # Where we're at
 
-Demo collection works; previews render in CI.
+The demo set of eight widgets works and previews render in CI. Needs signing before the widgets can share data on a real Mac.

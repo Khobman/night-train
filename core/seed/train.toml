@@ -1,12 +1,12 @@
-# Global settings for the Night Train. One small file.
+# Global settings for the Night Train.
 engine = "renoviz"          # slug of the project pulling the train
 
 [groups.mac-apps]
 name = "Mac desktop apps"
-livery = "#2f5d50"          # carriage paint colour (forest green)
-trim = "#d9b45a"
+livery = "#2F5A4E"          # forest green
+trim = "#E9C46A"
 
 [groups.web-apps]
 name = "Web apps"
-livery = "#7a2e3a"          # maroon
-trim = "#e8d6b0"
+livery = "#7A2E3A"          # maroon
+trim = "#E8D6B0"

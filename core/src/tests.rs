@@ -28,11 +28,13 @@ fn seed_loads_four_projects() {
     assert_eq!(t.engine.as_deref(), Some("renoviz"));
     assert_eq!(t.order[0], "renoviz");
     let r = project(&t, "renoviz");
-    assert_eq!(r.goals.len(), 6);
-    assert_eq!(r.progress, 66);
+    assert_eq!(r.goals.len(), 10);
+    assert_eq!(r.progress, 50);
     assert!(r.lit);
     assert!(!r.about.starts_with('#'));
-    assert_eq!(r.log[0].title, "Client presentations");
+    assert_eq!(r.log[0].title, "First build");
+    assert_eq!(project(&t, "notchify").log.len(), 2);
+    assert_eq!(project(&t, "notchify").links[0].label, "Plan");
     assert_eq!(t.groups.len(), 2);
 }
 
