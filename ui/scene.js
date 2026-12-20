@@ -1,15 +1,16 @@
-// Draws the Night Train: sky, scenery strips that loop forever, the viaduct
-// and the train itself. Everything is SVG built as strings.
-// Logical units: the scene is 900 tall; the rail top sits at RAIL.
+// Draws the Night Train in the flat, moonlit style of the original concept:
+// a low train on a snowy stone viaduct, a dark forest, straight-edged
+// mountains with snow caps, a river below and a big moon.
+// Everything is SVG built as strings. Logical scene: 580 units tall.
 
 import { esc } from "./md.js";
 
-export const H = 900;
-export const RAIL = 640;
-export const TILE = 2400;
-export const VH = 1040; // visible height in logical units; larger shows more of the train // scenery strip width; every strip repeats seamlessly at this width
+export const H = 580;
+export const VH = 660;   // visible height in logical units; more than H shows extra sky and a smaller train
+export const RAIL = 376; // top of the rails
+export const TILE = 2080; // scenery strip width; each strip repeats seamlessly
 
-// ---------- small helpers ----------
+// ---------- helpers ----------
 
 export function rng(seed) {
   let a = typeof seed === "number" ? seed : hash(seed);
@@ -28,10 +29,9 @@ export function hash(s) {
 }
 
 function hex(c) { const n = parseInt(c.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
-function toHex([r, g, b]) { return "#" + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join(""); }
+function toHex(v) { return "#" + v.map(x => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, "0")).join(""); }
 export function mix(a, b, t) { const A = hex(a), B = hex(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); }
 const darken = (c, t) => mix(c, "#000000", t);
-const lighten = (c, t) => mix(c, "#ffffff", t);
 const f = n => Math.round(n * 10) / 10;
 
 // ---------- time of day, season, journey stage ----------
@@ -66,22 +66,18 @@ export function stageFor(distance) {
   return i;
 }
 
-// Colours as [night, day]; dusk adds a warm wash.
+// Colours as [night, day]. Night values are the concept art's.
 const PAL = {
-  skyTop: ["#0a1130", "#6aa2d8"], skyBot: ["#2b3b70", "#d3e8f6"],
-  far: ["#26335f", "#8ea7c8"], farSnow: ["#c4d0ea", "#f6f9fd"],
-  pine: ["#0f2420", "#2d553b"], pineFar: ["#1a2c40", "#5d7f78"],
-  stone: ["#3a3e5c", "#a59c8d"], stoneDark: ["#272a44", "#7c7568"], stoneLight: ["#4a4f72", "#bdb4a4"],
-  sea: ["#14214a", "#4e87b9"], seaLight: ["#3c4f8a", "#a9cbe6"],
-  front: ["#10152c", "#45603f"], water: ["#1b2a57", "#6ea0c8"],
-  ground: {
-    winter: ["#b4c2de", "#eef3f9"], spring: ["#22413a", "#7fb064"],
-    summer: ["#1c3a2e", "#5c974c"], autumn: ["#3a3022", "#b08a4c"],
-  },
-  leaf: {
-    winter: ["#0f2420", "#2d553b"], spring: ["#7a4a66", "#f2a9c4"],
-    summer: ["#16382a", "#3f7f3e"], autumn: ["#6b3418", "#d4702a"],
-  },
+  sky0: ["#0D1530", "#5F95CF"], sky1: ["#2B3D66", "#9CC3E6"], sky2: ["#5E5E8E", "#DCEAF4"],
+  mountain: ["#3B4672", "#7F93BC"], cap: ["#C9D0E8", "#F7FAFD"],
+  forest: ["#1E2A48", "#2F5243"], ground: ["#1A2440", "#3F6248"],
+  river: ["#22325A", "#5C8DBE"], ripple: ["#3A4E80", "#A9CBE6"],
+  deck: ["#5A5470", "#A79C92"], pier: ["#4A4460", "#958A80"], joint: ["#3E3854", "#7E746B"],
+  snow: ["#E4E9F4", "#FFFFFF"], sea: ["#1C2B55", "#4E87B9"],
+};
+const SEASON_FOREST = {
+  winter: ["#1E2A48", "#2F5243"], spring: ["#21304a", "#4F8A4C"],
+  summer: ["#1B2C40", "#3C7440"], autumn: ["#33283a", "#B0642C"],
 };
 
 export function palette(now) {
@@ -89,184 +85,151 @@ export function palette(now) {
   const s = season(now);
   const pick = ([n, d]) => mix(n, d, light);
   const c = {};
-  for (const [k, v] of Object.entries(PAL)) if (Array.isArray(v)) c[k] = pick(v);
-  c.ground = pick(PAL.ground[s]);
-  c.leaf = pick(PAL.leaf[s]);
-  c.skyBot = mix(c.skyBot, "#f0a07a", warmth * 0.65);
-  c.skyTop = mix(c.skyTop, "#5a4a8a", warmth * 0.35);
-  c.far = mix(c.far, "#8a6a8a", warmth * 0.25);
-  return { ...c, light, warmth, season: s };
+  for (const [k, v] of Object.entries(PAL)) c[k] = pick(v);
+  c.forest = pick(SEASON_FOREST[s]);
+  if (s !== "winter") c.ground = mix(c.ground, c.forest, 0.35);
+  c.sky2 = mix(c.sky2, "#F0A07A", warmth * 0.7);
+  c.sky1 = mix(c.sky1, "#B07A9A", warmth * 0.4);
+  c.mountain = mix(c.mountain, "#8A6A8A", warmth * 0.25);
+  return { ...c, light, warmth, season: s, winter: s === "winter" };
 }
 
-// ---------- sky ----------
+// ---------- sky (static) ----------
+
+/** Moon or sun position for the current hour, in a scene `w` wide. */
+function bodyPos(w, now) {
+  const { h, light } = phase(now);
+  const t = light > 0.5 ? (h - 6) / 14 : ((h + 24 - 18) % 24) / 12;
+  const c = Math.max(0, Math.min(1, t));
+  return { x: w * (0.12 + 0.76 * c), y: 150 - Math.sin(Math.PI * c) * 60, sun: light > 0.5 };
+}
 
 export function skySVG(w, now) {
   const p = palette(now);
-  const { h, light } = phase(now);
   const r = rng(7);
+  const starAlpha = Math.max(0, 1 - p.light * 1.8);
   let stars = "";
-  const starAlpha = Math.max(0, 1 - light * 1.8);
-  if (starAlpha > 0) {
-    for (let i = 0; i < 160; i++) {
-      const x = r() * w, y = r() * 520, s = r() < 0.08 ? 1.8 : 0.6 + r() * 0.8;
-      const tw = r() < 0.25 ? ` class="twinkle" style="animation-delay:${f(r() * 4)}s"` : "";
-      stars += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(s)}" fill="#fff8e6"${tw}/>`;
-    }
+  for (let i = 0; i < Math.round(w / 9); i++) {
+    const tw = r() < 0.2 ? ` class="twinkle" style="animation-delay:${f(r() * 4)}s"` : "";
+    stars += `<circle cx="${f(r() * w)}" cy="${f(H - VH + r() * (240 + VH - H))}" r="${[0.8, 1.1, 1.4][Math.floor(r() * 3)]}" opacity="${[0.5, 0.8, 1][Math.floor(r() * 3)]}"${tw}/>`;
   }
-  // Moon by night, sun by day, moving across the sky.
-  const t = light > 0.5 ? (h - 6) / 14 : ((h + 24 - 18) % 24) / 12;
-  const bx = w * (0.15 + 0.7 * Math.max(0, Math.min(1, t)));
-  const by = 210 - Math.sin(Math.PI * Math.max(0, Math.min(1, t))) * 120;
-  const body = light > 0.5
-    ? `<circle cx="${f(bx)}" cy="${f(by)}" r="120" fill="url(#sunGlow)"/><circle cx="${f(bx)}" cy="${f(by)}" r="34" fill="#fff3cf"/>`
-    : `<circle cx="${f(bx)}" cy="${f(by)}" r="150" fill="url(#moonGlow)"/>
-       <circle cx="${f(bx)}" cy="${f(by)}" r="38" fill="#f6efd9"/>
-       <circle cx="${f(bx - 12)}" cy="${f(by - 8)}" r="7" fill="#e4dcc2"/><circle cx="${f(bx + 10)}" cy="${f(by + 12)}" r="5" fill="#e4dcc2"/><circle cx="${f(bx + 14)}" cy="${f(by - 14)}" r="3.5" fill="#e4dcc2"/>`;
-  let clouds = "";
-  const rc = rng(11);
-  for (let i = 0; i < 5; i++) {
-    const cx = rc() * w, cy = 90 + rc() * 220, s = 0.6 + rc() * 0.8;
-    const col = mix(mix("#3a4878", "#ffffff", light), "#f4b89a", p.warmth * 0.5);
-    clouds += `<g opacity="${f(0.35 + light * 0.4)}" transform="translate(${f(cx)} ${f(cy)}) scale(${f(s)})"><ellipse rx="90" ry="18" fill="${col}"/><ellipse cx="-30" cy="-12" rx="40" ry="20" fill="${col}"/><ellipse cx="22" cy="-16" rx="50" ry="24" fill="${col}"/></g>`;
-  }
-  return `<svg viewBox="0 0 ${f(w)} ${H}" preserveAspectRatio="none" class="layer">
+  const b = bodyPos(w, now);
+  const body = b.sun
+    ? `<circle cx="${f(b.x)}" cy="${f(b.y)}" r="120" fill="url(#g-sun)"/><circle cx="${f(b.x)}" cy="${f(b.y)}" r="36" fill="#FFF3CF"/>`
+    : `<circle cx="${f(b.x)}" cy="${f(b.y)}" r="120" fill="url(#g-moon)"/><circle cx="${f(b.x)}" cy="${f(b.y)}" r="42" fill="#F6EEDB"/>
+       <circle cx="${f(b.x - 14)}" cy="${f(b.y - 10)}" r="8" fill="#E8DEC4"/><circle cx="${f(b.x + 14)}" cy="${f(b.y + 14)}" r="6" fill="#E8DEC4"/>`;
+  return `<svg viewBox="0 ${H - VH} ${f(w)} ${VH}" preserveAspectRatio="none" class="layer">
     <defs>
-      <linearGradient id="g-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.skyTop}"/><stop offset="0.75" stop-color="${p.skyBot}"/></linearGradient>
-      <radialGradient id="moonGlow"><stop offset="0" stop-color="#fff6dc" stop-opacity=".35"/><stop offset="1" stop-color="#fff6dc" stop-opacity="0"/></radialGradient>
-      <radialGradient id="sunGlow"><stop offset="0" stop-color="#fff0c0" stop-opacity=".7"/><stop offset="1" stop-color="#fff0c0" stop-opacity="0"/></radialGradient>
+      <linearGradient id="g-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky0}"/><stop offset=".6" stop-color="${p.sky1}"/><stop offset="1" stop-color="${p.sky2}"/></linearGradient>
+      <radialGradient id="g-moon"><stop offset="0" stop-color="#F6EEDB" stop-opacity=".5"/><stop offset="1" stop-color="#F6EEDB" stop-opacity="0"/></radialGradient>
+      <radialGradient id="g-sun"><stop offset="0" stop-color="#FFF0C0" stop-opacity=".7"/><stop offset="1" stop-color="#FFF0C0" stop-opacity="0"/></radialGradient>
     </defs>
-    <rect width="100%" height="${H}" fill="url(#g-sky)"/>
-    <g opacity="${f(starAlpha)}">${stars}</g>${body}${clouds}
+    <rect y="${H - VH}" width="100%" height="${VH}" fill="url(#g-sky)"/>
+    <g fill="#E4E9F4" opacity="${f(starAlpha)}">${stars}</g>${body}
   </svg>`;
 }
 
-// ---------- scenery strips ----------
+/** The moon's (or sun's) reflection on the water. Static, like the sky. */
+export function glintSVG(w, now) {
+  const b = bodyPos(w, now);
+  const p = palette(now);
+  return `<svg viewBox="0 ${H - VH} ${f(w)} ${VH}" preserveAspectRatio="none" class="layer">
+    <ellipse cx="${f(b.x)}" cy="520" rx="34" ry="5" fill="#F6EEDB" opacity="${f(0.35 * (1 - p.light * 0.5))}"/>
+    <ellipse cx="${f(b.x + 6)}" cy="536" rx="18" ry="3" fill="#F6EEDB" opacity="${f(0.22 * (1 - p.light * 0.5))}"/></svg>`;
+}
 
-/** A seamless ridge line: a sum of sines whose periods divide TILE. */
-function ridge(seed, base, amps) {
+// ---------- scenery strips (scrolling) ----------
+
+/** Straight-edged peaks at seeded spots, drawn twice so the strip loops cleanly. */
+function mountains(p, seed, n, top, bottom) {
   const r = rng(seed);
-  const waves = amps.map(([k, a]) => [k, a, r() * Math.PI * 2]);
-  return x => base + waves.reduce((y, [k, a, ph]) => y + a * Math.sin((2 * Math.PI * k * x) / TILE + ph), 0);
+  const step = TILE / n;
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const x = i * step + r() * step * 0.35;
+    pts.push({ x, y: top + r() * (bottom - top), peak: true });
+    pts.push({ x: x + step * (0.45 + r() * 0.2), y: bottom + 25 + r() * 30, peak: false });
+  }
+  // Close the loop: repeat the first peak one tile later.
+  const loop = [...pts, { ...pts[0], x: pts[0].x + TILE }];
+  let d = `M${f(loop[0].x)} 345`;
+  for (const q of loop) d += ` L${f(q.x)} ${f(q.y)}`;
+  d += ` L${f(loop[loop.length - 1].x)} 345 Z`;
+  let caps = "";
+  for (let i = 0; i < loop.length - 1; i += 2) {
+    const q = loop[i], next = loop[i + 1], prev = i > 0 ? loop[i - 1] : { x: q.x - (next.x - q.x), y: next.y };
+    if (q.y > bottom - 15) continue;
+    const k = 0.24;
+    const a = { x: q.x + (prev.x - q.x) * k, y: q.y + (prev.y - q.y) * k };
+    const b = { x: q.x + (next.x - q.x) * k, y: q.y + (next.y - q.y) * k };
+    caps += `M${f(q.x)} ${f(q.y)} L${f(b.x)} ${f(b.y)} L${f((q.x + b.x) / 2 + 2)} ${f(b.y - 3)} L${f((q.x + a.x) / 2)} ${f(a.y + 3)} L${f(a.x)} ${f(a.y)} Z `;
+  }
+  const shape = `<path d="${d}" fill="${p.mountain}"/><path d="${caps}" fill="${p.cap}"/>`;
+  return `${shape}<g transform="translate(-${TILE} 0)">${shape}</g>`;
 }
-
-function ridgePath(fn, step = 20, bottom = H) {
-  let d = `M0 ${bottom}`;
-  for (let x = 0; x <= TILE; x += step) d += ` L${x} ${f(fn(x))}`;
-  return d + ` L${TILE} ${bottom} Z`;
-}
-
-function pine(x, y, s, col, snow) {
-  const w = 14 * s, hgt = 46 * s;
-  let g = `<path d="M${f(x)} ${f(y - hgt)} L${f(x + w)} ${f(y)} L${f(x - w)} ${f(y)} Z" fill="${col}"/>`;
-  g += `<path d="M${f(x)} ${f(y - hgt * 1.15)} L${f(x + w * 0.75)} ${f(y - hgt * 0.45)} L${f(x - w * 0.75)} ${f(y - hgt * 0.45)} Z" fill="${col}"/>`;
-  if (snow) g += `<path d="M${f(x)} ${f(y - hgt * 1.15)} L${f(x + w * 0.32)} ${f(y - hgt * 0.85)} L${f(x - w * 0.32)} ${f(y - hgt * 0.85)} Z" fill="${snow}"/>`;
-  return g;
-}
-
-function leafy(x, y, s, trunk, leaf) {
-  return `<rect x="${f(x - 2 * s)}" y="${f(y - 18 * s)}" width="${f(4 * s)}" height="${f(18 * s)}" fill="${trunk}"/>
-    <circle cx="${f(x)}" cy="${f(y - 26 * s)}" r="${f(14 * s)}" fill="${leaf}"/><circle cx="${f(x - 9 * s)}" cy="${f(y - 20 * s)}" r="${f(9 * s)}" fill="${leaf}"/><circle cx="${f(x + 9 * s)}" cy="${f(y - 21 * s)}" r="${f(10 * s)}" fill="${leaf}"/>`;
-}
-
-/** Far layer: hills, mountains or the sea, depending on the journey stage. */
-export function farSVG(stage, now) { return strip(farContent(stage, now)); }
 
 function farContent(stage, now) {
   const p = palette(now);
-  let g = "";
   if (stage >= 3) {
-    // The coast: open sea, moon path, a headland with a lighthouse.
-    g += `<rect x="0" y="560" width="${TILE}" height="${H - 560}" fill="${p.sea}"/>`;
+    // The coast: open sea under the sky, a headland and a lighthouse.
+    let g = `<rect x="0" y="296" width="${TILE}" height="60" fill="${p.sea}"/>`;
     const r = rng(3);
-    for (let i = 0; i < 70; i++) {
-      const x = r() * TILE, y = 565 + r() * 120, w = 20 + r() * 60;
-      g += `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="1.6" fill="${p.seaLight}" opacity="${f(0.25 + r() * 0.4)}"/>`;
-    }
-    g += `<path d="M1500 560 Q1620 470 1800 500 Q1950 520 2050 560 Z" fill="${p.far}"/>`;
-    g += `<g transform="translate(1760 470)"><rect x="-9" y="-70" width="18" height="70" fill="#efe6d3"/><rect x="-9" y="-52" width="18" height="9" fill="#a23b3b"/><rect x="-9" y="-28" width="18" height="9" fill="#a23b3b"/><rect x="-12" y="-82" width="24" height="12" fill="#2a2d45"/><circle cy="-76" r="5" fill="#ffe9a6"/>
-      <path class="beam" d="M0 -76 L-260 -110 L-260 -42 Z" fill="#ffe9a6" opacity="${f(0.35 * (1 - p.light))}"/></g>`;
-  } else {
-    if (stage >= 1) {
-      const lift = stage >= 2 ? 1.35 : 1;
-      const peaks = x => 590 - lift * (150 * Math.abs(Math.sin((Math.PI * 5 * x) / TILE + 0.6)) + 70 * Math.abs(Math.sin((Math.PI * 13 * x) / TILE + 1.3)) + 40 * Math.abs(Math.sin((Math.PI * 3 * x) / TILE)));
-      const d = ridgePath(peaks, 12, 700);
-      // Snow caps follow the ridge: the higher the peak, the deeper the cap.
-      const line = 470;
-      let cap = "M0 " + f(peaks(0));
-      for (let x = 0; x <= TILE; x += 12) cap += ` L${x} ${f(peaks(x))}`;
-      for (let x = TILE; x >= 0; x -= 12) { const y = peaks(x); cap += ` L${x} ${f(y < line ? y + (line - y) * 0.45 + 6 * Math.sin((2 * Math.PI * 160 * x) / TILE) : y)}`; }
-      cap += " Z";
-      g += `<path d="${d}" fill="${p.far}"/><path d="${cap}" fill="${p.farSnow}" opacity=".9"/>`;
-    }
-    const hills = ridge(5, 580, [[2, 26], [5, 14], [11, 6]]);
-    g += `<path d="${ridgePath(hills, 20, 760)}" fill="${mix(p.far, p.ground, 0.35)}"/>`;
-    const r = rng(9);
-    for (let x = 0; x < TILE; x += 9 + r() * 14) {
-      g += pine(x, hills(x) + 6, 0.35 + r() * 0.2, p.pineFar, null);
-    }
+    for (let i = 0; i < 40; i++) g += `<rect x="${f(r() * TILE)}" y="${f(302 + r() * 40)}" width="${f(20 + r() * 50)}" height="1.5" rx="1" fill="${p.ripple}" opacity=".6"/>`;
+    g += `<path d="M1300 298 L1390 258 L1480 268 L1560 298 Z" fill="${p.mountain}"/>`;
+    g += `<g transform="translate(1440 266)"><rect x="-6" y="-46" width="12" height="46" fill="#EFE6D3"/><rect x="-6" y="-34" width="12" height="6" fill="#A23B3B"/><rect x="-6" y="-18" width="12" height="6" fill="#A23B3B"/><rect x="-8" y="-54" width="16" height="8" fill="#2A2D45"/><circle cy="-50" r="3.5" fill="#FFE9A6"/>
+      <path class="beam" d="M0 -50 L-200 -74 L-200 -26 Z" fill="#FFE9A6" opacity="${f(0.35 * (1 - p.light))}"/></g>`;
+    return g;
   }
-  return g;
+  if (stage === 0) return mountains(p, 41, 9, 240, 290);
+  if (stage === 1) return mountains(p, 42, 9, 170, 260);
+  return mountains(p, 43, 8, 100, 220);
 }
 
-/** Middle layer: near hills with trees, in front of the far layer, behind the viaduct. */
-export function midSVG(stage, now) { return strip(midContent(stage, now)); }
+function forest(p, seed) {
+  const r = rng(seed);
+  let tr = "", snow = "";
+  for (let x = 0; x < TILE; x += 14) {
+    const h = 26 + r() * 22;
+    tr += `M${f(x - 9)} 342 L${f(x)} ${f(342 - h)} L${f(x + 9)} 342 Z `;
+    snow += `M${f(x)} ${f(342 - h)} L${f(x + 2.6)} ${f(342 - h + 7)} L${f(x - 2.6)} ${f(342 - h + 7)} Z `;
+  }
+  return `<path d="${tr}" fill="${p.forest}"/>${p.winter ? `<path d="${snow}" fill="${p.cap}" opacity=".5"/>` : ""}`;
+}
 
 function midContent(stage, now) {
   const p = palette(now);
-  const s = p.season;
-  const snow = s === "winter" ? p.farSnow : null;
-  let g = "";
-  const hills = ridge(21, stage >= 3 ? 690 : 650, [[3, 22], [4, 12], [9, 7]]);
-  g += `<path d="${ridgePath(hills, 16)}" fill="${p.ground}"/>`;
-  // A stream in the valley, glimpsed under the arches.
-  g += `<path d="M0 840 C600 820 1200 860 1800 838 S2400 840 2400 840 L2400 900 L0 900 Z" fill="${p.water}" opacity=".7"/>`;
-  const r = rng(stage * 13 + 4);
-  const step = stage >= 3 ? 70 : 26;
-  for (let x = 0; x < TILE; x += step + r() * step) {
-    const y = hills(x) + 10 + r() * 30;
-    if (stage >= 3) {
-      g += `<path d="M${f(x)} ${f(y)} q4 -18 8 0 M${f(x + 6)} ${f(y)} q5 -22 10 0" stroke="${p.pine}" stroke-width="2" fill="none"/>`;
-    } else if ((s === "autumn" || s === "spring") && r() < 0.45) {
-      g += leafy(x, y, 1.1 + r() * 0.6, p.pine, p.leaf);
-    } else {
-      g += pine(x, y, 0.8 + r() * 0.7, p.pine, snow);
-    }
-  }
+  let g = forest(p, stage * 7 + 5);
+  g += `<rect x="0" y="340" width="${TILE}" height="${H - 340}" fill="${p.ground}"/>`;
+  g += `<rect x="0" y="470" width="${TILE}" height="${H - 470}" fill="${stage >= 3 ? p.sea : p.river}"/>`;
+  const r = rng(17);
+  for (let i = 0; i < 50; i++) g += `<rect x="${f(r() * TILE)}" y="${f(480 + r() * 90)}" width="${f(20 + r() * 50)}" height="2" rx="1" fill="${p.ripple}" opacity=".6"/>`;
   return g;
 }
 
-/** The view from a compartment window: sky, far and middle layers, one tile wide. */
+export function farSVG(stage, now) { return strip(farContent(stage, now)); }
+export function midSVG(stage, now) { return strip(midContent(stage, now)); }
+
+/** The view from a compartment window: sky, mountains and forest. */
 export function windowSVG(stage, now) {
   const p = palette(now);
-  return `<svg viewBox="0 300 ${TILE} 420" preserveAspectRatio="xMinYMid slice" class="tile">
-    <defs><linearGradient id="g-win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.skyTop}"/><stop offset="1" stop-color="${p.skyBot}"/></linearGradient></defs>
-    <rect x="0" y="300" width="${TILE}" height="420" fill="url(#g-win)"/>${farContent(stage, now)}${midContent(stage, now)}</svg>`;
+  return `<svg viewBox="0 140 ${TILE} 240" preserveAspectRatio="xMinYMid slice" class="tile">
+    <defs><linearGradient id="g-win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky0}"/><stop offset="1" stop-color="${p.sky2}"/></linearGradient></defs>
+    <rect x="0" y="140" width="${TILE}" height="240" fill="url(#g-win)"/>${farContent(stage, now)}${midContent(stage, now)}</svg>`;
 }
 
-/** The stone viaduct the train runs on. */
+/** The stone viaduct, as in the concept: snowy deck, dark arches. */
 export function viaductSVG(now) {
   const p = palette(now);
-  const snow = p.season === "winter";
-  const span = 200;
+  let g = `<rect x="0" y="${RAIL + 2}" width="${TILE}" height="26" fill="${p.deck}"/>`;
+  g += `<rect x="0" y="${RAIL - 2}" width="${TILE}" height="6" fill="${p.winter ? p.snow : p.joint}"/>`;
   let arches = "";
-  let joints = "";
-  for (let x = 0; x < TILE; x += span) {
-    arches += `M${x + 30} ${H} L${x + 30} 750 A70 70 0 0 1 ${x + 170} 750 L${x + 170} ${H} Z `;
-    for (let y = 690; y < H; y += 28) {
-      const off = (y / 28) % 2 ? 0 : 20;
-      joints += `M${x + off} ${y} h40 M${x + off + 60} ${y} h40 M${x + off + 120} ${y} h40 `;
-    }
+  for (let x = 0; x < TILE; x += 130) {
+    arches += `M${x} 404 L${x} 480 L${x + 18} 480 Q${x + 18} 418 ${x + 65} 418 Q${x + 112} 418 ${x + 112} 480 L${x + 130} 480 L${x + 130} 404 Z `;
   }
-  let g = `<rect x="0" y="690" width="${TILE}" height="${H - 690}" fill="${mix(p.ground, p.front, 0.6)}"/><path d="M0 850 C600 830 1200 870 1800 846 S2400 850 2400 850 L2400 900 L0 900 Z" fill="${p.water}"/>`;
-  g += `<defs><mask id="archMask"><rect width="${TILE}" height="${H}" fill="#fff"/><path d="${arches}" fill="#000"/></mask></defs>`;
-  g += `<g mask="url(#archMask)"><rect x="0" y="${RAIL + 18}" width="${TILE}" height="${H - RAIL}" fill="${p.stone}"/>
-    <path d="${joints}" stroke="${p.stoneDark}" stroke-width="2" opacity=".55"/></g>`;
-  // Deck, parapet and rails.
-  g += `<rect x="0" y="${RAIL + 4}" width="${TILE}" height="16" fill="${p.stoneLight}"/>`;
-  g += `<rect x="0" y="${RAIL + 18}" width="${TILE}" height="5" fill="${p.stoneDark}"/>`;
-  if (snow) g += `<rect x="0" y="${RAIL + 2}" width="${TILE}" height="5" fill="${p.farSnow}" rx="2"/>`;
-  for (let x = 0; x < TILE; x += 24) g += `<rect x="${x}" y="${RAIL + 1}" width="14" height="5" fill="${p.stoneDark}"/>`;
-  g += `<rect x="0" y="${RAIL - 3}" width="${TILE}" height="4" fill="#8b8fa6"/>`;
+  g += `<path d="${arches}" fill="${p.pier}"/>`;
+  let joints = "";
+  for (let x = 0; x < TILE; x += 26) joints += `M${x} 386 V404 `;
+  g += `<path d="${joints}" stroke="${p.joint}" stroke-width="1.5"/>`;
   return strip(g);
 }
 
@@ -276,202 +239,147 @@ function strip(content) {
 
 // ---------- the train ----------
 
-const CAR_W = 300, IDEA_W = 250, ENGINE_W = 360, GAP = 22;
+const CAR_W = 176, IDEA_W = 140, ENGINE_W = 184, GAP = 10;
+const TOP = 300, BOTTOM = 364; // carriage body
 
-const WIN = ["plant", "reader", "cat", "lamp", "books", "mug"];
+const DETAILS = ["plant", "reader", "cat", "lamp", "books", "steam"];
 
-function windowArt(kind, x, y) {
-  const c = "#7a4520";
-  switch (kind) {
-    case "plant": return `<g fill="${c}" opacity=".6"><rect x="${x + 28}" y="${y + 30}" width="11" height="12" rx="1"/><ellipse cx="${x + 29}" cy="${y + 24}" rx="4" ry="8" transform="rotate(-25 ${x + 29} ${y + 24})"/><ellipse cx="${x + 37}" cy="${y + 22}" rx="4" ry="9" transform="rotate(20 ${x + 37} ${y + 22})"/><ellipse cx="${x + 33}" cy="${y + 19}" rx="3" ry="9"/></g>`;
-    case "reader": return `<g fill="${c}" opacity=".6"><circle cx="${x + 18}" cy="${y + 19}" r="6"/><path d="M${x + 7} ${y + 42} Q${x + 8} ${y + 27} ${x + 18} ${y + 27} Q${x + 28} ${y + 27} ${x + 29} ${y + 42} Z"/><rect x="${x + 22}" y="${y + 27}" width="11" height="8" rx="1" transform="rotate(-12 ${x + 27} ${y + 31})"/></g>`;
-    case "cat": return `<g fill="${c}" opacity=".65"><ellipse cx="${x + 15}" cy="${y + 37}" rx="9" ry="6"/><circle cx="${x + 22}" cy="${y + 29}" r="5"/><path d="M${x + 18} ${y + 26} l1 -6 l3 4 Z M${x + 24} ${y + 25} l2 -6 l2 5 Z"/><path d="M${x + 6} ${y + 38} q-5 -2 -3 -8" stroke="${c}" stroke-width="2" fill="none"/></g>`;
-    case "lamp": return `<g><circle cx="${x + 23}" cy="${y + 18}" r="12" fill="#fff2c4" opacity=".5"/><path d="M${x + 16} ${y + 16} L${x + 30} ${y + 16} L${x + 27} ${y + 7} L${x + 19} ${y + 7} Z" fill="${c}" opacity=".6"/><rect x="${x + 22}" y="${y + 16}" width="2" height="20" fill="${c}" opacity=".6"/><rect x="${x + 17}" y="${y + 36}" width="12" height="3" fill="${c}" opacity=".6"/></g>`;
-    case "books": return `<g fill="${c}" opacity=".6"><rect x="${x + 6}" y="${y + 24}" width="6" height="18"/><rect x="${x + 13}" y="${y + 20}" width="5" height="22"/><rect x="${x + 19}" y="${y + 27}" width="7" height="15"/><rect x="${x + 27}" y="${y + 23}" width="4" height="19" transform="rotate(12 ${x + 29} ${y + 42})"/></g>`;
-    case "mug": return `<g fill="none" stroke="${c}" opacity=".6" stroke-width="2"><rect x="${x + 16}" y="${y + 30}" width="11" height="10" fill="${c}"/><path d="M${x + 27} ${y + 32} q5 1 0 6"/><path class="steam" d="M${x + 19} ${y + 26} q-3 -5 0 -9 q3 -4 0 -8 M${x + 24} ${y + 26} q-3 -5 0 -9"/></g>`;
+function detail(d, wx) {
+  switch (d) {
+    case "plant": return `<path d="M${wx + 8} 338 v-6 h8 v6 Z" fill="#8E4A3A"/><circle cx="${wx + 12}" cy="328" r="5" fill="#4E7A4E"/>`;
+    case "reader": return `<circle cx="${wx + 18}" cy="322" r="4" fill="#5A3A28"/><path d="M${wx + 12} 338 q6 -12 12 0 Z" fill="#5A3A28"/><rect x="${wx + 8}" y="326" width="7" height="5" fill="#F4E6D4"/>`;
+    case "cat": return `<path d="M${wx + 6} 338 q2 -9 10 -9 l2 -4 l2 4 q4 2 4 9 Z" fill="#3A2A22"/>`;
+    case "lamp": return `<path d="M${wx + 10} 324 h10 l-3 -6 h-4 Z" fill="#C46A4A"/><rect x="${wx + 14}" y="324" width="2" height="12" fill="#5A3A28"/>`;
+    case "books": return `<rect x="${wx + 5}" y="328" width="4" height="10" fill="#6B8FBF"/><rect x="${wx + 10}" y="326" width="4" height="12" fill="#9E4F4F"/><rect x="${wx + 15}" y="329" width="4" height="9" fill="#6E9A63"/>`;
+    case "steam": return `<rect x="${wx + 10}" y="330" width="8" height="8" rx="2" fill="#E8D6BF"/><path class="steam" d="M${wx + 13} 328 q-3 -4 0 -8" stroke="#FFFFFF" stroke-width="1.5" fill="none" opacity=".7"/>`;
     default: return "";
   }
 }
 
-function coachWindows(p, w, kind) {
-  const n = 4, ww = 46, wh = 42, wy = 496;
-  const gap = (w - 56 - n * ww) / (n - 1);
-  const r = rng(p.slug);
-  let out = "";
-  for (let i = 0; i < n; i++) {
-    const x = f(28 + i * (ww + gap));
-    const pane = kind === "idea" ? "url(#glassDark)" : kind === "finished" ? "url(#gold)" : p.lit ? "url(#lit)" : "url(#warm)";
-    if (p.lit || kind === "finished") out += `<rect x="${x - 16}" y="${wy - 16}" width="${ww + 32}" height="${wh + 32}" fill="url(#halo)" class="halo"/>`;
-    out += `<rect x="${x}" y="${wy}" width="${ww}" height="${wh}" rx="5" fill="${pane}"/>`;
-    if (kind === "idea") {
-      out += `<path d="M${x + 8} ${wy + 34} L${x + 30} ${wy + 8}" stroke="#ffffff" stroke-opacity=".12" stroke-width="5"/>`;
-    } else if (p.curtains) {
-      const cur = mix(p.__livery, "#e8d6b0", 0.35);
-      out += `<path d="M${x} ${wy} h${ww / 2 - 3} q-6 ${wh / 2} 2 ${wh} h-${ww / 2 - 1} Z" fill="${cur}"/><path d="M${x + ww} ${wy} h-${ww / 2 - 3} q6 ${wh / 2} -2 ${wh} h${ww / 2 - 1} Z" fill="${cur}"/><rect x="${x}" y="${wy}" width="${ww}" height="5" rx="2" fill="${darken(cur, 0.3)}"/>`;
-    } else if (r() < 0.7) {
-      out += windowArt(WIN[Math.floor(r() * WIN.length)], +x, wy);
-    }
-    out += `<rect x="${x}" y="${wy}" width="${ww}" height="${wh}" rx="5" fill="none" stroke="${p.__trimDark}" stroke-width="2.5"/>`;
-  }
-  return out;
+function wheels(xs, r, fill = "#1E2236") {
+  return xs.map(x => `<g class="wheel"><circle cx="${x}" cy="${BOTTOM + 4}" r="${r}" fill="${fill}"/><circle cx="${x}" cy="${BOTTOM + 4}" r="${f(r * 0.36)}" fill="#8A8EA8"/><path d="M${x} ${f(BOTTOM + 4 - r + 2)} V${f(BOTTOM + 4 - r * 0.4)}" stroke="#3A3E58" stroke-width="1.5"/></g>`).join("");
 }
 
-function wheels(xs, r, fill) {
-  return xs.map(x => `<g class="wheel"><circle cx="${x}" cy="${RAIL - r}" r="${r}" fill="#1a1820"/><circle cx="${x}" cy="${RAIL - r}" r="${r - 4}" fill="${fill}"/>
-    <path d="M${x - r + 5} ${RAIL - r} H${x + r - 5} M${x} ${RAIL - 2 * r + 5} V${RAIL - 5}" stroke="#1a1820" stroke-width="2.5"/><circle cx="${x}" cy="${RAIL - r}" r="3.5" fill="#c9a24e"/></g>`).join("");
-}
-
-function nameplate(cx, y, text, fill, ink, extra = "") {
-  const w = Math.max(96, text.length * 8.6 + 30);
-  return `<g class="plate"><rect x="${f(cx - w / 2)}" y="${y}" width="${f(w)}" height="22" rx="4" fill="${fill}" stroke="${darken(fill, 0.35)}" stroke-width="1.5"/>
-    <text x="${cx}" y="${y + 15.5}" text-anchor="middle" class="plate-text" fill="${ink}">${esc(text)}</text>${extra}</g>`;
+function pill(cx, y, text, opts = {}) {
+  const w = Math.max(40, text.length * 6.4 + 24);
+  const fill = opts.fill || "#FFF6EA", ink = opts.ink || "#2A1A11";
+  return `<g class="pill"><rect x="${f(cx - w / 2)}" y="${y}" width="${f(w)}" height="22" rx="11" fill="${fill}" opacity=".95"/>
+    <text x="${f(cx)}" y="${y + 15}" text-anchor="middle" class="pill-text" fill="${ink}">${esc(text)}</text></g>`;
 }
 
 function coach(p, w, kind) {
-  const liv = kind === "finished" ? darken(p.__livery, 0.3) : p.__livery;
-  const trim = kind === "finished" ? "#d9b45a" : p.__trim;
-  const roof = darken(liv, 0.55);
-  const idea = kind === "idea";
+  const liv = kind === "finished" ? darken(p.__livery, 0.25) : p.__livery;
+  const gold = "#E9C46A";
   let g = "";
-  // Running gear.
-  g += `<rect x="14" y="${RAIL - 48}" width="${w - 28}" height="12" fill="#1d1a22"/>`;
-  for (const bx of [62, w - 62]) g += `<rect x="${bx - 34}" y="${RAIL - 34}" width="68" height="10" rx="3" fill="#24212b"/>`;
-  g += wheels([40, 84, w - 84, w - 40], 14, idea ? "#3a3650" : "#2e2a36");
-  // Body.
-  g += `<g class="body">`;
-  g += `<path d="M-5 486 Q-5 460 22 458 L${w - 22} 458 Q${w + 5} 460 ${w + 5} 486 Z" fill="${idea ? "none" : roof}" ${idea ? `stroke="#f3e6c8" stroke-opacity=".55" stroke-dasharray="7 6" stroke-width="2"` : ""}/>`;
-  if (!idea) g += `<path d="M14 463 L${w - 14} 463" stroke="${lighten(roof, 0.18)}" stroke-width="2"/>`;
-  g += idea
-    ? `<rect x="0" y="480" width="${w}" height="114" rx="9" fill="${liv}" fill-opacity=".28" stroke="#f3e6c8" stroke-opacity=".6" stroke-dasharray="7 6" stroke-width="2"/>`
-    : `<rect x="0" y="480" width="${w}" height="114" rx="9" fill="${liv}"/>
-       <rect x="0" y="480" width="${w}" height="8" rx="4" fill="${lighten(liv, 0.12)}"/>
-       <rect x="0" y="552" width="${w}" height="7" fill="${trim}"/>
-       <rect x="6" y="490" width="10" height="96" rx="3" fill="${darken(liv, 0.15)}"/><rect x="${w - 16}" y="490" width="10" height="96" rx="3" fill="${darken(liv, 0.15)}"/>`;
-  if (kind === "finished") {
-    g += `<rect x="0" y="489" width="${w}" height="2" fill="${trim}"/><rect x="0" y="584" width="${w}" height="2" fill="${trim}"/>`;
-    for (const sx of [32, w - 32]) g += `<g transform="translate(${sx} 575)"><circle r="8" fill="${trim}"/><path d="M0 -5 L1.5 -1.5 L5 -1.5 L2.2 .8 L3.2 4.5 L0 2.3 L-3.2 4.5 L-2.2 .8 L-5 -1.5 L-1.5 -1.5 Z" fill="${liv}"/></g>`;
+  if (kind === "idea") {
+    g += `<rect x="0" y="${TOP}" width="${w}" height="62" rx="8" fill="${liv}" fill-opacity=".18" stroke="#C9D0E8" stroke-width="2" stroke-dasharray="6 5"/>`;
+    for (let k = 0; k < 3; k++) g += `<rect x="${14 + k * 40}" y="312" width="30" height="26" rx="4" fill="none" stroke="#C9D0E8" stroke-opacity=".45" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+    g += `<g transform="translate(${w - 12} ${TOP - 4})" class="lantern"><circle r="13" fill="url(#g-halo)"/><rect x="-4" y="-5" width="8" height="10" rx="2" fill="#FFC46B"/></g>`;
+    g += wheels([26, w - 26], 8, "#2A3050");
+    return g;
   }
-  g += coachWindows(p, w, kind);
-  const plateText = p.name;
+  // Light spilling under a lively carriage.
+  if (p.lit || kind === "finished") g += `<rect x="0" y="${BOTTOM}" width="${w}" height="20" fill="#FFC46B" opacity=".14" filter="url(#f-soft)"/>`;
+  g += `<g class="body">`;
+  g += `<rect x="0" y="${TOP}" width="${w}" height="64" rx="9" fill="${liv}"/>`;
+  g += `<rect x="4" y="${TOP - 8}" width="${w - 8}" height="12" rx="6" fill="#1E2236"/>`;
+  g += `<rect x="6" y="${TOP - 12}" width="${w - 12}" height="6" rx="3" fill="${kind === "finished" ? gold : p.__roof}"/>`;
+  g += `<rect x="0" y="346" width="${w}" height="4" fill="${kind === "finished" ? gold : p.__trim}" opacity="${kind === "finished" ? 1 : 0.75}"/>`;
+  const r = rng(p.slug);
+  for (let k = 0; k < 4; k++) {
+    const wx = 12 + k * 40;
+    if (p.curtains && kind !== "finished") {
+      g += `<rect x="${wx}" y="312" width="30" height="26" rx="4" fill="#C46A4A"/><path d="M${wx + 15} 312 v26" stroke="#9E4A3A" stroke-width="2"/>`;
+      continue;
+    }
+    const pane = kind === "finished" ? "#FFE3A0" : p.lit ? "#FFC46B" : "#E8A65A";
+    const glow = p.lit || kind === "finished" ? ` filter="url(#f-glow)" class="glow"` : "";
+    g += `<rect x="${wx}" y="312" width="30" height="26" rx="4" fill="${pane}"${glow}/>`;
+    if (r() < 0.8) g += detail(DETAILS[Math.floor(r() * DETAILS.length)], wx);
+  }
   if (kind === "finished") {
-    const yr = p.finished ? ` · ${p.finished.slice(0, 4)}` : "";
-    g += nameplate(w / 2, 562, plateText + yr, "#d9b45a", "#2a1d0c");
-  } else if (idea) {
-    g += nameplate(w / 2, 562, plateText, "#f3e6c8", "#3a2f22");
-    g += `<g transform="translate(${w - 30} 452)" class="lantern"><path d="M0 -14 V-4" stroke="#f3e6c8" stroke-width="1.5"/><rect x="-6" y="-4" width="12" height="15" rx="3" fill="#ffd98a"/><circle cy="4" r="14" fill="url(#halo)"/></g>`;
-  } else {
-    const bar = p.progress > 0 ? `<rect x="${f(w / 2 - 40)}" y="586" width="80" height="3" rx="1.5" fill="${darken(liv, 0.4)}"/><rect x="${f(w / 2 - 40)}" y="586" width="${f(0.8 * p.progress)}" height="3" rx="1.5" fill="${trim}"/>` : "";
-    g += nameplate(w / 2, 561, plateText, "#f3e6c8", darken(liv, 0.2)) + bar;
+    for (const sx of [6, w - 6]) g += `<path transform="translate(${sx} 356) scale(.8)" d="M0 -5 L1.5 -1.5 L5 -1.5 L2.2 .8 L3.2 4.5 L0 2.3 L-3.2 4.5 L-2.2 .8 L-5 -1.5 L-1.5 -1.5 Z" fill="${gold}"/>`;
   }
   g += `</g>`;
+  g += wheels([30, w - 30], 9);
   return g;
 }
 
 function engine(p) {
-  const w = ENGINE_W;
-  const cab = p.__livery, trim = "#d9b45a";
-  const boiler = "#1f2335";
   let g = "";
-  // Headlight beam first, so it sits behind everything else.
-  g += `<path d="M352 476 L352 488 L900 420 L900 620 Z" fill="url(#beam)" class="beam-light"/>`;
-  g += `<rect x="20" y="${RAIL - 48}" width="${w - 30}" height="12" fill="#1d1a22"/>`;
-  g += wheels([60], 14, "#2e2a36");
-  g += `<g class="drivers">${wheels([160, 222, 284], 24, "#8b2f2f")}</g>`;
-  g += `<g class="rod"><rect x="158" y="${RAIL - 28}" width="128" height="6" rx="3" fill="#c9a24e"/></g>`;
+  g += `<polygon points="178,326 1100,250 1100,420 178,336" fill="url(#g-beam)" class="beam-light"/>`;
   g += `<g class="body">`;
-  // Cab.
-  g += `<path d="M-6 456 Q-6 440 14 438 L118 438 Q132 440 132 456 Z" fill="${darken(cab, 0.55)}"/>`;
-  g += `<rect x="0" y="452" width="122" height="142" rx="8" fill="${cab}"/><rect x="0" y="552" width="122" height="7" fill="${trim}"/>`;
-  g += `<rect x="4" y="460" width="104" height="92" rx="6" fill="url(#halo)" class="halo"/>`;
-  g += `<rect x="20" y="468" width="80" height="54" rx="6" fill="url(#lit)" stroke="${darken(trim, 0.4)}" stroke-width="2.5"/>`;
-  g += `<g fill="#7a4520" opacity=".6"><circle cx="70" cy="490" r="8"/><path d="M58 484 h24 v-4 q-12 -8 -24 0 Z"/><path d="M54 522 q2 -20 16 -20 q14 0 16 20 Z"/></g>`;
-  // Boiler, bands, dome, chimney, smokebox.
-  g += `<rect x="118" y="498" width="210" height="84" rx="8" fill="${boiler}"/><rect x="118" y="504" width="210" height="10" fill="#323852"/>`;
-  for (const bx of [168, 228, 288]) g += `<rect x="${bx}" y="498" width="6" height="84" fill="${trim}"/>`;
-  g += `<path d="M198 498 Q198 474 222 474 Q246 474 246 498 Z" fill="${trim}"/>`;
-  g += `<rect x="296" y="452" width="26" height="48" fill="#15182a"/><rect x="289" y="444" width="40" height="12" rx="3" fill="#15182a"/>`;
-  g += `<rect x="318" y="492" width="30" height="94" rx="10" fill="#15182a"/><circle cx="340" cy="539" r="13" fill="${trim}"/><text x="340" y="544" text-anchor="middle" class="plate-text" fill="#2a1d0c">1</text>`;
-  g += `<rect x="342" y="470" width="16" height="22" rx="4" fill="${trim}"/><circle cx="355" cy="481" r="6" fill="#fff4c8"/>`;
-  g += `<path d="M118 586 H352" stroke="${trim}" stroke-width="3"/>`;
-  g += `<path d="M334 596 L380 ${RAIL - 4} L334 ${RAIL - 4} Z" fill="#2a2d3c"/><path d="M340 604 L374 ${RAIL - 6}" stroke="${trim}" stroke-width="2"/>`;
-  g += `<text x="223" y="556" text-anchor="middle" class="engine-name" fill="${trim}">${esc(p.name.toUpperCase())}</text>`;
+  g += `<path d="M0 364 L0 300 Q0 282 18 282 L90 282 L90 300 L150 300 Q172 300 176 330 L180 364 Z" fill="#2A2E44"/>`;
+  g += `<rect x="6" y="276" width="88" height="10" rx="5" fill="${p.__roof}"/>`;
+  g += `<rect x="14" y="294" width="30" height="26" rx="4" fill="#FFC46B" filter="url(#f-glow)" class="glow"/><rect x="52" y="294" width="30" height="26" rx="4" fill="#FFC46B" filter="url(#f-glow)" class="glow"/>`;
+  g += `<circle cx="67" cy="305" r="4" fill="#5A3A28"/><path d="M60 320 q7 -11 14 0 Z" fill="#5A3A28"/>`;
+  g += `<rect x="120" y="270" width="18" height="30" fill="#2A2E44"/><rect x="116" y="266" width="26" height="6" fill="#3A3E58"/>`;
+  g += `<rect x="0" y="346" width="180" height="4" fill="${mix(p.__livery, "#C44A4A", 0.5)}"/>`;
+  g += `<circle cx="176" cy="330" r="7" fill="#FFF0C0" filter="url(#f-glow)"/>`;
   g += `</g>`;
-  // Steam.
-  let steam = "";
-  for (let i = 0; i < 6; i++) steam += `<circle cx="309" cy="440" r="14" class="puff" style="animation-delay:${f(i * 0.55)}s"/>`;
-  g += `<g class="steam-cloud">${steam}</g>`;
+  g += wheels([30, 80, 140], 11);
+  // Soft steam clouds drifting back along the train.
+  let puffs = "";
+  for (let i = 0; i < 7; i++) puffs += `<circle cx="129" cy="258" r="${14 + i * 2}" class="puff" style="animation-delay:${f(i * 0.9)}s"/>`;
+  g += `<g filter="url(#f-soft)" fill="#C9D0E8">${puffs}</g>`;
   return g;
 }
 
-function groupSign(name, cx, livery) {
-  const w = Math.max(90, name.length * 8 + 32);
-  return `<g class="group-sign"><path d="M${f(cx - w / 2 + 14)} 458 V432 M${f(cx + w / 2 - 14)} 458 V432" stroke="#2a2530" stroke-width="3"/>
-    <rect x="${f(cx - w / 2)}" y="410" width="${f(w)}" height="26" rx="5" fill="#f3e6c8" stroke="${livery}" stroke-width="2.5"/>
-    <text x="${cx}" y="428" text-anchor="middle" class="sign-text" fill="${darken(livery, 0.2)}">${esc(name)}</text></g>`;
-}
-
 const DEFS = `<defs>
-  <linearGradient id="lit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0bf"/><stop offset="1" stop-color="#f4ad55"/></linearGradient>
-  <linearGradient id="warm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9a062"/><stop offset="1" stop-color="#9a6234"/></linearGradient>
-  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6d6"/><stop offset="1" stop-color="#e8c06a"/></linearGradient>
-  <linearGradient id="glassDark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3a6a"/><stop offset="1" stop-color="#18203f"/></linearGradient>
-  <radialGradient id="halo"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf7a" stop-opacity="0"/></radialGradient>
-  <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff1c2" stop-opacity=".55"/><stop offset="1" stop-color="#fff1c2" stop-opacity="0"/></linearGradient>
+  <filter id="f-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <filter id="f-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+  <radialGradient id="g-halo"><stop offset="0" stop-color="#FFC46B" stop-opacity=".6"/><stop offset="1" stop-color="#FFC46B" stop-opacity="0"/></radialGradient>
+  <linearGradient id="g-beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFE6A8" stop-opacity=".55"/><stop offset="1" stop-color="#FFE6A8" stop-opacity="0"/></linearGradient>
 </defs>`;
 
-/** Lays out the whole train. Returns the SVG, its width and each car's slot. */
-export function trainSVG(train) {
+/** Lays out the whole train. Returns the SVG and its width. */
+export function trainSVG(train, now = new Date()) {
+  const roof = season(now) === "winter" ? "#F3F6FA" : "#8A8FA8";
   const groups = Object.fromEntries(train.groups.map(g => [g.key, g]));
   const bySlug = Object.fromEntries(train.projects.map(p => [p.slug, p]));
   const cars = train.order.map(slug => {
     const p = bySlug[slug];
-    const g = groups[p.group] || { livery: "#2b3a67", trim: "#d9b45a", name: "" };
+    const g = groups[p.group] || { livery: "#2E3E6A", trim: "#E9C46A", name: "" };
     p.__livery = g.livery;
     p.__trim = g.trim;
-    p.__trimDark = darken(g.trim, 0.45);
+    p.__roof = roof;
     const kind = slug === train.engine ? "engine" : p.status === "finished" ? "finished" : p.status === "idea" ? "idea" : "coach";
     return { p, g, kind, w: kind === "engine" ? ENGINE_W : kind === "idea" ? IDEA_W : CAR_W };
   });
 
-  const left = 120, right = 420;
-  const placeholderW = IDEA_W;
-  const total = left + placeholderW + GAP + cars.reduce((s, c) => s + c.w + GAP, 0) - GAP + right;
+  const left = 60, right = 260, phW = IDEA_W;
+  const total = left + phW + GAP + cars.reduce((s, c) => s + c.w + GAP, 0) - GAP + right;
 
-  let x = total - right;
-  const slots = [];
-  let body = "";
-  let prevGroup = null;
   const placed = [];
-  for (const c of cars) {
-    x -= c.w;
-    placed.push({ ...c, x });
-    x -= GAP;
-  }
-  // Couplings and gangways, drawn behind the cars.
+  let x = total - right;
+  for (const c of cars) { x -= c.w; placed.push({ ...c, x }); x -= GAP; }
+
   let joins = "";
   for (let i = 0; i < placed.length; i++) {
-    const back = placed[i];
-    const nextX = i + 1 < placed.length ? placed[i + 1].x + placed[i + 1].w : left + placeholderW;
-    const gx = nextX, gw = back.x - nextX;
-    joins += `<rect x="${f(gx - 4)}" y="${RAIL - 54}" width="${f(gw + 8)}" height="6" fill="#2a2730"/>`;
-    if (i + 1 < placed.length && back.kind !== "engine") joins += `<rect x="${f(gx)}" y="494" width="${f(gw)}" height="92" fill="#1b1a24"/><path d="M${f(gx + gw / 3)} 498 V582 M${f(gx + (2 * gw) / 3)} 498 V582" stroke="#2f2d3a" stroke-width="2"/>`;
+    const back = i + 1 < placed.length ? placed[i + 1].x + placed[i + 1].w : left + phW;
+    joins += `<rect x="${f(back - 2)}" y="340" width="${f(placed[i].x - back + 4)}" height="5" fill="#1E2236"/>`;
   }
-  // Cars, back to front so group signs read left to right.
+  let body = "";
+  let prevGroup = null;
   for (let i = placed.length - 1; i >= 0; i--) {
     const c = placed[i];
     const inner = c.kind === "engine" ? engine(c.p) : coach(c.p, c.w, c.kind);
-    const sign = c.kind === "coach" && c.p.group && c.p.group !== prevGroup ? groupSign(c.g.name || c.p.group, c.w / 2, c.g.livery) : "";
+    const label = c.kind === "engine" ? `${c.p.name} · pulling the train` : c.p.name;
+    // A small italic group name above the first carriage of each group.
+    let caption = "";
+    if (c.kind === "coach" && c.p.group && c.p.group !== prevGroup) caption = `<text x="${c.w / 2}" y="236" text-anchor="middle" class="group-caption">${esc(c.g.name || c.p.group)}</text>`;
     if (c.kind === "coach") prevGroup = c.p.group;
-    const delay = f((hash(c.p.slug) % 100) / 60);
-    body += `<g class="car car-${c.kind}${c.p.curtains ? " curtains" : ""}" data-slug="${esc(c.p.slug)}" transform="translate(${f(c.x)} 0)" style="--d:${delay}s" tabindex="0" role="button" aria-label="${esc(c.p.name)}">
-      <rect class="hit" x="-6" y="400" width="${c.w + 12}" height="${RAIL - 400}" fill="transparent"/>${inner}${sign}</g>`;
-    slots.push({ slug: c.p.slug, x: c.x, w: c.w });
+    const labelY = c.kind === "engine" ? 234 : 252;
+    const hitTop = caption ? 222 : labelY - 4;
+    const fill = c.kind === "finished" ? { fill: "#E9C46A" } : c.kind === "idea" ? { fill: "#C9D0E8" } : {};
+    body += `<g class="car car-${c.kind}" data-slug="${esc(c.p.slug)}" transform="translate(${f(c.x)} 0)" style="--d:${f((hash(c.p.slug) % 100) / 60)}s" tabindex="0" role="button" aria-label="${esc(c.p.name)}">
+      <rect class="hit" x="-4" y="${hitTop}" width="${c.w + 8}" height="${BOTTOM + 14 - hitTop}" fill="transparent"/>
+      ${inner}${caption}${pill(c.kind === "engine" ? 90 : c.w / 2, labelY, label, fill)}</g>`;
   }
-  // The empty slot at the back, where the next idea will couple on.
   const ph = `<g class="placeholder" transform="translate(${left} 0)">
-    <rect x="0" y="480" width="${placeholderW}" height="114" rx="9" fill="none" stroke="#f3e6c8" stroke-opacity=".28" stroke-dasharray="7 7" stroke-width="2"/>
-    <text x="${placeholderW / 2}" y="532" text-anchor="middle" class="ph-text">Next idea</text><text x="${placeholderW / 2}" y="554" text-anchor="middle" class="ph-text small">couples on here</text></g>`;
+    <rect x="0" y="${TOP}" width="${phW}" height="62" rx="8" fill="none" stroke="#C9D0E8" stroke-opacity=".3" stroke-width="2" stroke-dasharray="6 5"/>
+    <text x="${phW / 2}" y="328" text-anchor="middle" class="ph-text">next idea</text><text x="${phW / 2}" y="344" text-anchor="middle" class="ph-text">couples on here</text></g>`;
 
   const svg = `<svg viewBox="0 ${H - VH} ${f(total)} ${VH}" preserveAspectRatio="xMinYMax meet" class="train-svg">${DEFS}${ph}${joins}${body}</svg>`;
-  return { svg, width: total, slots };
+  return { svg, width: total };
 }

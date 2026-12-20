@@ -1,4 +1,4 @@
-import { VH, TILE, STAGES, skySVG, farSVG, midSVG, viaductSVG, trainSVG, stageFor, phase, season } from "./scene.js";
+import { VH, TILE, STAGES, skySVG, glintSVG, farSVG, midSVG, viaductSVG, trainSVG, stageFor, phase, season } from "./scene.js";
 import { insideHTML, ago } from "./inside.js";
 import { journeyHTML, years } from "./journey.js";
 import { startSound, stopSound } from "./sound.js";
@@ -39,7 +39,9 @@ function drawScene(force = false) {
   if (key === sceneKey && !force) return;
   sceneKey = key;
   document.body.style.setProperty("--light", phase(n).light.toFixed(2));
-  $("#sky").innerHTML = skySVG((window.innerWidth * 900) / window.innerHeight, n);
+  const skyW = (window.innerWidth * VH) / window.innerHeight;
+  $("#sky").innerHTML = skySVG(skyW, n);
+  $("#glint").innerHTML = glintSVG(skyW, n);
   const tileW = `${(TILE * s).toFixed(1)}px`;
   for (const [id, svg] of [["#far", farSVG(stage, n)], ["#mid", midSVG(stage, n)], ["#via", viaductSVG(n)]]) {
     const el = $(id);
@@ -50,7 +52,7 @@ function drawScene(force = false) {
 }
 
 function drawTrain() {
-  const { svg, width } = trainSVG(train);
+  const { svg, width } = trainSVG(train, now());
   const scroller = $("#train");
   const atEnd = scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 40 || !scroller.dataset.ready;
   scroller.innerHTML = svg;
@@ -122,6 +124,7 @@ function renderInside(p) {
 }
 
 function openInside(slug) {
+  if (openSlug || mapYear !== null) return;
   const p = train.projects.find(p => p.slug === slug);
   const car = document.querySelector(`.car[data-slug="${CSS.escape(slug)}"]`);
   if (!p || !car) return;
@@ -210,27 +213,49 @@ document.addEventListener("keydown", e => {
 });
 
 // Train: hover, click, drag and wheel to scroll along it.
+// Dragging uses pointer capture, so a drag that leaves the window, or one the
+// system cancels, always ends cleanly and never leaves the train "stuck" to
+// the mouse. A press that moves less than a few pixels is a click.
 const scroller = $("#train");
 let drag = null;
-scroller.addEventListener("pointerdown", e => { drag = { x: e.clientX, left: scroller.scrollLeft, moved: false }; });
-window.addEventListener("pointermove", e => {
-  if (!drag) return;
+scroller.addEventListener("dragstart", e => e.preventDefault());
+scroller.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  drag = { id: e.pointerId, x: e.clientX, left: scroller.scrollLeft, moved: false, car: e.target.closest(".car") };
+});
+scroller.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!(e.buttons & 1)) { drag = null; return; }
   const dx = e.clientX - drag.x;
-  if (Math.abs(dx) > 5) { drag.moved = true; hideTip(); }
+  if (!drag.moved && Math.abs(dx) > 6) {
+    drag.moved = true;
+    scroller.setPointerCapture(e.pointerId);
+    scroller.classList.add("dragging");
+    hideTip();
+  }
   if (drag.moved) scroller.scrollLeft = drag.left - dx;
 });
-window.addEventListener("pointerup", e => {
+const endDrag = e => {
   const d = drag;
   drag = null;
-  if (!d || d.moved) return;
-  const car = e.target.closest?.(".car");
-  if (car) openInside(car.dataset.slug);
-});
+  scroller.classList.remove("dragging");
+  if (!d || e.type === "pointercancel") return;
+  if (!d.moved && d.car && d.car === e.target.closest(".car")) openInside(d.car.dataset.slug);
+};
+scroller.addEventListener("pointerup", endDrag);
+scroller.addEventListener("pointercancel", endDrag);
+scroller.addEventListener("lostpointercapture", () => { drag = null; scroller.classList.remove("dragging"); });
+// A mouse wheel scrolls along the train; trackpad sideways swipes scroll natively.
 scroller.addEventListener("wheel", e => {
-  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { scroller.scrollLeft += e.deltaY; e.preventDefault(); }
+  if (openSlug || mapYear !== null) return;
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+    scroller.scrollLeft += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+    e.preventDefault();
+  }
 }, { passive: false });
 scroller.addEventListener("pointerover", e => { const car = e.target.closest(".car"); if (car && !drag?.moved) showTip(car); });
 scroller.addEventListener("pointerout", e => { const car = e.target.closest(".car"); if (car && !car.contains(e.relatedTarget)) hideTip(); });
+scroller.addEventListener("scroll", hideTip, { passive: true });
 scroller.addEventListener("focusin", e => { if (e.target.classList.contains("car")) showTip(e.target); });
 scroller.addEventListener("focusout", hideTip);
 

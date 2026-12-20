@@ -7,54 +7,55 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1630; color: var(--cream); font-family: var(--sans); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #0e1630; color: var(--cream); font-family: var(--sans); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ---------- the scene ---------- */
 #world { position: fixed; inset: 0; transition: transform .6s cubic-bezier(.6,.05,.3,1), filter .6s; }
 #world.zoom { transform: scale(2.4); filter: brightness(.7) blur(1px); }
-.layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.strip { pointer-events: none; }
 #sky svg { width: 100%; height: 100%; display: block; }
 .strip { position: absolute; left: 0; bottom: 0; height: 100%; display: flex; width: max-content; animation: scroll linear infinite; will-change: transform; }
 .strip .tile { height: 100%; flex: none; display: block; }
-.far { animation-duration: 260s; }
-.mid { animation-duration: 95s; }
-.via { animation-duration: 26s; }
+.far { animation-duration: 300s; }
+.mid { animation-duration: 110s; }
+.via { animation-duration: 30s; }
 @keyframes scroll { to { transform: translateX(-50%); } }
 
-#train { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; cursor: grab; }
+#train { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior: none; scrollbar-width: none; cursor: grab; }
 #train::-webkit-scrollbar { display: none; }
-#train:active { cursor: grabbing; }
+#train.dragging { cursor: grabbing; }
+#train.dragging .car { pointer-events: none; }
+#train svg, #train * { -webkit-user-drag: none; }
 .train-svg { height: 100%; display: block; }
 
 .car { cursor: pointer; outline: none; }
 .car .body { animation: sway 2.6s ease-in-out infinite; animation-delay: var(--d); }
+.car-engine .body { animation-duration: 1.8s; }
 .car:hover .body, .car:focus-visible .body { filter: brightness(1.12); }
-.car:focus-visible .plate rect { stroke: #fff; stroke-width: 2.5; }
-@keyframes sway { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.6px); } }
+@keyframes sway { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-.8px); } }
 .wheel { transform-box: fill-box; transform-origin: center; animation: spin .9s linear infinite; }
-.drivers .wheel { animation-duration: 1.4s; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.rod { animation: rod 1.4s linear infinite; }
-@keyframes rod { 0% { transform: translate(8px,0); } 25% { transform: translate(0,8px); } 50% { transform: translate(-8px,0); } 75% { transform: translate(0,-8px); } 100% { transform: translate(8px,0); } }
-.halo { opacity: calc(1 - var(--light) * .7); animation: flicker 5s ease-in-out infinite; }
-@keyframes flicker { 0%, 100% { opacity: calc(1 - var(--light) * .7); } 50% { opacity: calc(.85 - var(--light) * .7); } }
+.glow { animation: flicker 5s ease-in-out infinite; }
+@keyframes flicker { 0%, 100% { opacity: 1; } 50% { opacity: .86; } }
 .beam-light { opacity: calc(1 - var(--light) * .85); }
-.puff { fill: #e9e4f0; opacity: 0; transform-box: fill-box; transform-origin: center; animation: puff 3.3s ease-out infinite; }
-@keyframes puff { 0% { opacity: .75; transform: translate(0,0) scale(.6); } 100% { opacity: 0; transform: translate(-160px,-110px) scale(3.2); } }
+.puff { opacity: 0; transform-box: fill-box; transform-origin: center; animation: puff 6.3s ease-out infinite; }
+@keyframes puff { 0% { opacity: .5; transform: translate(0,0) scale(.5); } 100% { opacity: 0; transform: translate(-300px,-70px) scale(2.2); } }
 .steam { animation: steam 2.4s ease-in-out infinite; }
 @keyframes steam { 0%, 100% { opacity: .2; } 50% { opacity: .8; } }
 .twinkle { animation: twinkle 4s ease-in-out infinite; }
 @keyframes twinkle { 50% { opacity: .25; } }
-.beam { transform-origin: 0 -76px; animation: sweep 6s ease-in-out infinite alternate; }
+.beam { transform-origin: 0 -50px; animation: sweep 6s ease-in-out infinite alternate; }
 @keyframes sweep { from { transform: rotate(-8deg); } to { transform: rotate(14deg); } }
 .lantern rect { animation: flicker 3s infinite; }
 
-.plate-text { font: 600 14px var(--serif); letter-spacing: .02em; }
-.engine-name { font: 700 19px var(--serif); letter-spacing: .14em; }
-.sign-text { font: italic 600 14px var(--serif); }
-.ph-text { font: italic 16px var(--serif); fill: var(--cream); opacity: .45; }
-.ph-text.small { font-size: 13px; }
+.pill-text { font: 600 11px var(--sans); }
+.group-caption { font: italic 600 11px var(--serif); fill: #C9D0E8; letter-spacing: .03em; }
+.ph-text { font: italic 11px var(--serif); fill: #C9D0E8; opacity: .5; }
+.car .pill { transition: transform .2s; }
+.car:hover .pill, .car:focus-visible .pill { transform: translateY(-3px); }
+.car:focus-visible .pill rect { stroke: #fff; stroke-width: 1.5; }
 
 #snow i { position: absolute; top: -10px; border-radius: 50%; background: #fff; animation-name: fall, drift; animation-timing-function: linear, ease-in-out; animation-iteration-count: infinite; }
 @keyframes fall { to { transform: translateY(105vh); } }
@@ -167,6 +168,6 @@ ul.checks li.done { color: #7a6a5a; text-decoration: line-through; text-decorati
 .stats span { font-size: 12px; color: #7a5a3a; }
 
 @media (prefers-reduced-motion: reduce) {
-  .strip, .car .body, .wheel, .rod, .puff, .twinkle, .beam, #snow i, .halo { animation: none !important; }
-  #world { transition: none; }
+  .strip, .car .body, .wheel, .puff, .twinkle, .beam, #snow i, .glow { animation: none !important; }
+  #world, .inside, .map-wrap { transition: none !important; }
 }
