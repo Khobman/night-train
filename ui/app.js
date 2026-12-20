@@ -136,13 +136,20 @@ function drawHeader() {
   $("#sound").setAttribute("aria-pressed", String(soundOn));
 }
 
+let lastJson = "";
 async function refresh() {
+  let next;
   try {
-    train = await fetchTrain();
+    next = await fetchTrain();
   } catch (err) {
     console.error(err);
     return;
   }
+  // The folder watcher fires for any change, even one that alters nothing we draw.
+  const json = JSON.stringify(next);
+  if (json === lastJson) return;
+  lastJson = json;
+  train = next;
   drawScene();
   drawTrain();
   drawHeader();
@@ -207,7 +214,8 @@ function closeInside() {
   $("#inside").classList.remove("show");
   setTimeout(() => { if (!openSlug) $("#inside").hidden = true; }, 350);
   $("#world").classList.remove("zoom");
-  if (slug) document.querySelector(`.car[data-slug="${CSS.escape(slug)}"]`)?.focus({ preventScroll: true });
+  hideTip();
+  if (slug) document.querySelector(`.car[data-slug="${CSS.escape(slug)}"]`)?.focus({ preventScroll: true, focusVisible: false });
 }
 
 // ---------- journey map ----------
@@ -314,7 +322,8 @@ scroller.addEventListener("wheel", e => {
 scroller.addEventListener("pointerover", e => { const car = e.target.closest(".car"); if (car && !drag?.moved) showTip(car); });
 scroller.addEventListener("pointerout", e => { const car = e.target.closest(".car"); if (car && !car.contains(e.relatedTarget)) hideTip(); });
 scroller.addEventListener("scroll", hideTip, { passive: true });
-scroller.addEventListener("focusin", e => { if (e.target.classList.contains("car")) showTip(e.target); });
+// Only keyboard focus shows the card; focus that follows a click or closing a carriage doesn't.
+scroller.addEventListener("focusin", e => { if (e.target.classList.contains("car") && e.target.matches(":focus-visible")) showTip(e.target); });
 scroller.addEventListener("focusout", hideTip);
 
 window.addEventListener("resize", () => { sizeCanvas(); if (train) { drawScene(); drawTrain(); } });
