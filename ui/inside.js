@@ -32,7 +32,7 @@ function gauge(pct, trim) {
   const x = 60 + 46 * Math.cos(a), y = 60 - 46 * Math.sin(a);
   return `<svg viewBox="0 0 120 70" class="gauge" aria-label="${pct}% done">
     <path d="M14 60 A46 46 0 0 1 106 60" fill="none" stroke="#3a2a1c" stroke-width="9" stroke-linecap="round"/>
-    ${pct > 0 ? `<path d="M14 60 A46 46 0 ${pct > 50 ? 1 : 0} 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="${trim}" stroke-width="9" stroke-linecap="round"/>` : ""}
+    ${pct > 0 ? `<path d="M14 60 A46 46 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="${trim}" stroke-width="9" stroke-linecap="round"/>` : ""}
     <circle cx="60" cy="60" r="5" fill="${trim}"/><line x1="60" y1="60" x2="${(60 + 36 * Math.cos(a)).toFixed(1)}" y2="${(60 - 36 * Math.sin(a)).toFixed(1)}" stroke="#f3e6c8" stroke-width="2.5" stroke-linecap="round"/>
     <text x="60" y="44" text-anchor="middle" class="gauge-text">${pct}%</text></svg>`;
 }
