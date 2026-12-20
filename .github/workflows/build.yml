@@ -1,0 +1,46 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test the file reader
+        run: cargo test -p train-core
+
+  macos:
+    runs-on: macos-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Build the app (universal, ad-hoc signed)
+        run: npx tauri build --target universal-apple-darwin
+      - name: Zip the app
+        run: |
+          cd target/universal-apple-darwin/release/bundle/macos
+          ditto -c -k --keepParent "Night Train.app" "$GITHUB_WORKSPACE/Night-Train-app.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Night-Train-app
+          path: Night-Train-app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Night-Train-dmg
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg

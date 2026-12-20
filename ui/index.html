@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Night Train</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="world">
+    <div id="sky" class="layer"></div>
+    <div id="far" class="strip far"></div>
+    <div id="mid" class="strip mid"></div>
+    <div id="via" class="strip via"></div>
+    <div id="train" aria-label="The train. Scroll sideways to see every carriage."></div>
+    <div id="snow" class="layer" hidden></div>
+  </div>
+
+  <header id="top" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region>
+      <h1 data-tauri-drag-region>Night Train</h1>
+      <p id="subtitle" data-tauri-drag-region></p>
+    </div>
+    <div class="tools">
+      <span id="problems" class="chip warn" hidden></span>
+      <button id="sound" class="tool" data-act="sound" aria-pressed="false" title="Train sounds">
+        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+      </button>
+      <button class="tool" data-act="map" title="This year's journey">
+        <svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>
+      </button>
+      <button class="tool" data-act="folder" title="Open the Night Train folder">
+        <svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="empty" class="empty-note" hidden>
+    <h2>The platform is quiet</h2>
+    <p>Ask Claude to add your first project, and its carriage will couple on here.</p>
+  </div>
+
+  <div id="tip" class="tip" hidden></div>
+  <div id="inside" class="inside" hidden></div>
+  <div id="map" class="map-wrap" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

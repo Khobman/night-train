@@ -1,0 +1,15 @@
+{
+  "name": "night-train",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A cozy Night Train dashboard for side projects",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "preview": "cargo run -q -p train-core --example dump -- core/seed > ui/mock.json && python3 -m http.server 8765 -d ui"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}
