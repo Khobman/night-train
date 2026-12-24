@@ -8,6 +8,7 @@
 //! <root>/projects/<slug>/{about,goals,plan,status}.md
 //! <root>/projects/<slug>/log/YYYY-MM-DD-<topic>.md
 //! <root>/projects/<slug>/images/*
+//! <root>/projects/<slug>/context/*.md     (handoff.md first: where Claude starts)
 //! ```
 //!
 //! Reading never fails as a whole: a file that can't be read or parsed is
@@ -67,6 +68,14 @@ pub struct LogEntry {
     pub body: String,
 }
 
+/// A hand-made context file: what Claude reads first instead of old sessions.
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextFile {
+    pub file: String,
+    pub title: String,
+    pub body: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Project {
     pub slug: String,
@@ -89,6 +98,8 @@ pub struct Project {
     pub log: Vec<LogEntry>,
     /// Absolute paths of images in `images/`.
     pub images: Vec<String>,
+    /// Files in `context/`, `handoff.md` first.
+    pub context: Vec<ContextFile>,
     /// Touched within `LIT_DAYS`.
     pub lit: bool,
     /// Paused, or idle for `CURTAIN_DAYS`.
@@ -354,6 +365,7 @@ fn read_project(dir: &Path, today: NaiveDate, problems: &mut Vec<Problem>) -> Op
         status_note: read_md("status.md"),
         log,
         images: list_images(&dir.join("images")),
+        context: read_context(&dir.join("context")),
         lit,
         curtains,
         slug,
@@ -377,6 +389,123 @@ fn read_log(dir: &Path) -> Vec<LogEntry> {
         .collect();
     log.sort_by(|a, b| b.date.cmp(&a.date).then(b.file.cmp(&a.file)));
     log
+}
+
+pub const HANDOFF: &str = "handoff.md";
+const CONTEXT_EXTS: [&str; 2] = ["md", "txt"];
+/// Context files bigger than this are refused: they are meant to be short.
+pub const CONTEXT_MAX_BYTES: u64 = 512 * 1024;
+
+fn read_context(dir: &Path) -> Vec<ContextFile> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut files: Vec<ContextFile> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_file() && !is_hidden(p) && has_context_ext(p))
+        .filter_map(|path| {
+            let file = path.file_name()?.to_string_lossy().to_string();
+            let text = fs::read_to_string(&path).ok()?;
+            let stem = path.file_stem()?.to_string_lossy().to_string();
+            let title = first_heading(&text).unwrap_or_else(|| sentence_case(&stem.replace(['-', '_'], " ")));
+            Some(ContextFile { file, title, body: strip_title(&text) })
+        })
+        .collect();
+    files.sort_by(|a, b| (a.file != HANDOFF).cmp(&(b.file != HANDOFF)).then(a.file.cmp(&b.file)));
+    files
+}
+
+fn has_context_ext(p: &Path) -> bool {
+    p.extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| CONTEXT_EXTS.contains(&x.to_lowercase().as_str()))
+}
+
+/// A project folder name the app may write into.
+pub fn is_safe_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && !slug.starts_with('.')
+        && slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Turns any name into a safe context file name: `Design Notes` -> `design-notes.md`.
+pub fn context_file_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if CONTEXT_EXTS.contains(&ext.to_lowercase().as_str()) => (stem, ext.to_lowercase()),
+        _ => (name, "md".to_string()),
+    };
+    let mut slug = String::new();
+    for c in stem.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    if slug.is_empty() {
+        return None;
+    }
+    Some(format!("{}.{ext}", &slug[..slug.len().min(60)]))
+}
+
+fn context_dir(root: &Path, slug: &str) -> Result<PathBuf, String> {
+    if !is_safe_slug(slug) {
+        return Err("Not a project folder name".into());
+    }
+    let project = root.join("projects").join(slug);
+    if !project.is_dir() {
+        return Err(format!("No project called {slug}"));
+    }
+    Ok(project.join("context"))
+}
+
+/// Writes a context file (creating `context/` if needed) and returns its file name.
+/// Written to a temporary file first, then renamed, so the app never reads half a file.
+pub fn save_context(root: &Path, slug: &str, name: &str, text: &str) -> Result<String, String> {
+    let dir = context_dir(root, slug)?;
+    let file = context_file_name(name).ok_or("Give the file a name")?;
+    if text.len() as u64 > CONTEXT_MAX_BYTES {
+        return Err("That's too long for a context file (512 KB at most)".into());
+    }
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!(".{file}.tmp"));
+    let mut body = text.replace("\r\n", "\n");
+    if !body.ends_with('\n') {
+        body.push('\n');
+    }
+    fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, dir.join(&file)).map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
+/// Copies a text file dropped onto the app into the project's context folder.
+pub fn import_context(root: &Path, slug: &str, source: &Path) -> Result<String, String> {
+    if !has_context_ext(source) {
+        return Err("Only .md and .txt files can be added as context".into());
+    }
+    let meta = fs::metadata(source).map_err(|e| e.to_string())?;
+    if meta.len() > CONTEXT_MAX_BYTES {
+        return Err("That file is too big for a context file (512 KB at most)".into());
+    }
+    let text = fs::read_to_string(source).map_err(|_| "That file isn't plain text".to_string())?;
+    let name = source.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    save_context(root, slug, &name, &text)
+}
+
+/// Removes a context file by moving it into `context/.removed/`, so it can be recovered.
+pub fn remove_context(root: &Path, slug: &str, file: &str) -> Result<(), String> {
+    let dir = context_dir(root, slug)?;
+    if context_file_name(file).as_deref() != Some(file) {
+        return Err("Not a context file".into());
+    }
+    let from = dir.join(file);
+    if !from.is_file() {
+        return Err("That file is already gone".into());
+    }
+    let bin = dir.join(".removed");
+    fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
+    let stamp = Local::now().format("%Y%m%d-%H%M%S");
+    fs::rename(&from, bin.join(format!("{stamp}-{file}"))).map_err(|e| e.to_string())
 }
 
 fn list_images(dir: &Path) -> Vec<String> {

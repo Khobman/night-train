@@ -115,3 +115,52 @@ fn json_shape_for_the_ui() {
     assert_eq!(json["projects"][0]["status"], "active");
     assert_eq!(json["today"], "2026-12-10");
 }
+
+#[test]
+fn context_files_read_handoff_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write(root, "projects/a/carriage.toml", "name = \"A\"\n");
+    write(root, "projects/a/context/architecture.md", "# How it's built\n\nRust core.\n");
+    write(root, "projects/a/context/handoff.md", "# Start here\n\nNext: tests.\n");
+    write(root, "projects/a/context/notes.txt", "plain notes\n");
+    write(root, "projects/a/context/.removed/old.md", "gone\n");
+    write(root, "projects/a/context/image.png", "x");
+    let t = load_on(root, day("2026-12-20"));
+    let ctx = &project(&t, "a").context;
+    let files: Vec<&str> = ctx.iter().map(|c| c.file.as_str()).collect();
+    assert_eq!(files, ["handoff.md", "architecture.md", "notes.txt"]);
+    assert_eq!(ctx[0].title, "Start here");
+    assert_eq!(ctx[0].body, "Next: tests.");
+    assert_eq!(ctx[2].title, "Notes");
+}
+
+#[test]
+fn context_save_import_remove() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write(root, "projects/a/carriage.toml", "name = \"A\"\n");
+    assert_eq!(save_context(root, "a", "Design Notes", "# Design\r\nhi").unwrap(), "design-notes.md");
+    assert_eq!(fs::read_to_string(root.join("projects/a/context/design-notes.md")).unwrap(), "# Design\nhi\n");
+    // Saving again overwrites in place.
+    save_context(root, "a", "design-notes.md", "v2").unwrap();
+    assert_eq!(fs::read_to_string(root.join("projects/a/context/design-notes.md")).unwrap(), "v2\n");
+
+    let src = root.join("Session Summary.txt");
+    fs::write(&src, "summary").unwrap();
+    assert_eq!(import_context(root, "a", &src).unwrap(), "session-summary.txt");
+    let bad = root.join("photo.png");
+    fs::write(&bad, "x").unwrap();
+    assert!(import_context(root, "a", &bad).is_err());
+
+    remove_context(root, "a", "design-notes.md").unwrap();
+    assert!(!root.join("projects/a/context/design-notes.md").exists());
+    let t = load_on(root, day("2026-12-20"));
+    assert_eq!(project(&t, "a").context.len(), 1, "removed files stay out of the app");
+
+    // Never writes outside a real project folder.
+    assert!(save_context(root, "../a", "x", "y").is_err());
+    assert!(save_context(root, "missing", "x", "y").is_err());
+    assert!(remove_context(root, "a", "../carriage.toml").is_err());
+    assert!(save_context(root, "a", "!!!", "y").is_err());
+}

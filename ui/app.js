@@ -1,5 +1,5 @@
 import { H, VH, TILE, STAGES, STRIPS, skySVG, glintSVG, stripMarkup, trainSVG, stageFor, phase, season } from "./scene.js";
-import { insideHTML, ago } from "./inside.js";
+import { insideHTML, ago, HANDOFF_TEMPLATE } from "./inside.js";
 import { journeyHTML, years } from "./journey.js";
 import { startSound, stopSound } from "./sound.js";
 import { esc } from "./md.js";
@@ -12,6 +12,7 @@ let train = null;
 let sceneKey = "";
 let soundOn = localStorage.getItem("sound") === "on";
 let openSlug = null;
+const ui = { ctxSel: null, ctxEdit: null }; // context card: selected file, and the editor when open
 let mapYear = null;
 
 /** The clock, with ?hour= and ?month= overrides for previews. */
@@ -155,7 +156,8 @@ async function refresh() {
   drawHeader();
   if (openSlug) {
     const p = train.projects.find(p => p.slug === openSlug);
-    if (p) renderInside(p); else closeInside();
+    if (!p) closeInside();
+    else if (!ui.ctxEdit) renderInside(p); // never wipe text that's being typed
   }
   if (mapYear !== null) renderMap();
 }
@@ -185,7 +187,20 @@ function hideTip() { $("#tip").hidden = true; }
 // ---------- inside the carriage ----------
 
 function renderInside(p) {
-  $("#inside").innerHTML = insideHTML(p, train, now());
+  const papers = $("#inside .papers");
+  const scrollTop = papers ? papers.scrollTop : 0;
+  $("#inside").innerHTML = insideHTML(p, train, now(), ui);
+  const fresh = $("#inside .papers");
+  if (fresh) fresh.scrollTop = scrollTop;
+}
+
+function toast(text, bad = false) {
+  const t = $("#toast");
+  t.textContent = text;
+  t.classList.toggle("bad", bad);
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 3200);
 }
 
 function openInside(slug) {
@@ -195,6 +210,8 @@ function openInside(slug) {
   if (!p || !car) return;
   hideTip();
   openSlug = slug;
+  ui.ctxSel = null;
+  ui.ctxEdit = null;
   const r = car.getBoundingClientRect();
   const world = $("#world");
   world.style.transformOrigin = `${r.left + r.width / 2}px ${r.top + r.height * 0.55}px`;
@@ -209,6 +226,8 @@ function openInside(slug) {
 }
 
 function closeInside() {
+  if (ui.ctxEdit && !confirmDiscard()) return;
+  ui.ctxEdit = null;
   const slug = openSlug;
   openSlug = null;
   $("#inside").classList.remove("show");
@@ -248,6 +267,120 @@ async function openLink(url) {
   else window.open(url, "_blank", "noopener");
 }
 
+// ---------- context files ----------
+
+function currentProject() { return train.projects.find(p => p.slug === openSlug); }
+
+function readEditor() {
+  if (!ui.ctxEdit) return;
+  ui.ctxEdit.name = $("#inside .ctx-name")?.value ?? ui.ctxEdit.name;
+  ui.ctxEdit.text = $("#inside .ctx-text")?.value ?? ui.ctxEdit.text;
+}
+
+function confirmDiscard() {
+  readEditor();
+  const e = ui.ctxEdit;
+  if (!e || e.text === e.original) return true;
+  return window.confirm("Discard your unsaved changes to this context file?");
+}
+
+async function contextAction(a, el) {
+  const p = currentProject();
+  if (!p) return;
+  if (a === "ctx-select") { ui.ctxSel = el.dataset.file; renderInside(p); return; }
+  if (a === "ctx-new") {
+    const hasHandoff = p.context.some(c => c.file === "handoff.md");
+    const handoff = el.dataset.handoff || !hasHandoff;
+    ui.ctxEdit = handoff
+      ? { file: null, name: "handoff", text: HANDOFF_TEMPLATE, original: HANDOFF_TEMPLATE }
+      : { file: null, name: "", text: "", original: "" };
+    renderInside(p);
+    $(handoff ? "#inside .ctx-text" : "#inside .ctx-name")?.focus();
+    return;
+  }
+  if (a === "ctx-edit") {
+    const c = p.context.find(c => c.file === el.dataset.file);
+    if (!c) return;
+    const text = `# ${c.title}\n\n${c.body}\n`;
+    ui.ctxEdit = { file: c.file, name: c.file, text, original: text };
+    renderInside(p);
+    $("#inside .ctx-text")?.focus();
+    return;
+  }
+  if (a === "ctx-cancel") {
+    if (!confirmDiscard()) return;
+    ui.ctxEdit = null;
+    renderInside(p);
+    return;
+  }
+  if (a === "ctx-save") {
+    readEditor();
+    const { name, text } = ui.ctxEdit;
+    if (!tauri) { toast("Saving works in the Mac app.", true); return; }
+    try {
+      const file = await tauri.core.invoke("save_context", { slug: p.slug, name, text });
+      ui.ctxEdit = null;
+      ui.ctxSel = file;
+      toast(`Saved ${file}`);
+      lastJson = "";
+      await refresh();
+    } catch (err) { toast(String(err), true); }
+    return;
+  }
+  if (a === "ctx-remove") {
+    if (!tauri) { toast("Removing works in the Mac app.", true); return; }
+    try {
+      await tauri.core.invoke("remove_context", { slug: p.slug, file: el.dataset.file });
+      ui.ctxSel = null;
+      toast(`Removed ${el.dataset.file} (kept in context/.removed)`);
+      lastJson = "";
+      await refresh();
+    } catch (err) { toast(String(err), true); }
+    return;
+  }
+  if (a === "ctx-copy") {
+    const dir = `${train.root}/projects/${p.slug}/context/`;
+    const prompt = `We're continuing work on ${p.name}. Before anything else, read the Night Train context in ${dir} (start with handoff.md), then carry on from there. When we finish, update handoff.md and the project's Night Train files with the night-train skill.`;
+    try { await navigator.clipboard.writeText(prompt); toast("Prompt copied. Paste it into Claude."); }
+    catch { toast("Couldn't copy to the clipboard.", true); }
+  }
+}
+
+async function importFiles(slug, paths) {
+  let added = 0;
+  for (const path of paths) {
+    try { await tauri.core.invoke("import_context", { slug, path }); added++; }
+    catch (err) { toast(`${path.split("/").pop()}: ${err}`, true); }
+  }
+  if (added) {
+    const p = train.projects.find(p => p.slug === slug);
+    toast(`Added ${added} context ${added === 1 ? "file" : "files"} to ${p?.name || slug}`);
+    lastJson = "";
+    await refresh();
+  }
+}
+
+// Dropping .md or .txt files: onto the open carriage, or onto a carriage on the train.
+if (tauri?.webview?.getCurrentWebview) {
+  tauri.webview.getCurrentWebview().onDragDropEvent(e => {
+    const { type } = e.payload;
+    const target = () => {
+      if (openSlug) return openSlug;
+      const { x, y } = e.payload.position || {};
+      if (x === undefined) return null;
+      const dpr = window.devicePixelRatio || 1;
+      return document.elementFromPoint(x / dpr, y / dpr)?.closest?.(".car")?.dataset.slug || null;
+    };
+    document.body.classList.toggle("dropping", (type === "enter" || type === "over") && !!target());
+    if (type === "drop") {
+      document.body.classList.remove("dropping");
+      const slug = target();
+      if (slug) importFiles(slug, e.payload.paths || []);
+      else toast("Drop files onto a carriage, or open one first.", true);
+    }
+  });
+}
+
 function toggleSound() {
   soundOn = !soundOn;
   localStorage.setItem("sound", soundOn ? "on" : "off");
@@ -261,6 +394,7 @@ document.addEventListener("click", e => {
   const act = e.target.closest("[data-act]");
   if (!act) return;
   const a = act.dataset.act;
+  if (a.startsWith("ctx-")) { contextAction(a, act); return; }
   if (a === "close") (mapYear !== null ? closeMap : closeInside)();
   else if (a === "folder") openFolder(act.dataset.slug);
   else if (a === "year") { mapYear = Number(act.dataset.year); renderMap(); }
@@ -269,7 +403,9 @@ document.addEventListener("click", e => {
 });
 
 document.addEventListener("keydown", e => {
+  if (ui.ctxEdit && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); contextAction("ctx-save", e.target); return; }
   if (e.key === "Escape") {
+    if (ui.ctxEdit) { contextAction("ctx-cancel", e.target); return; }
     if (mapYear !== null) closeMap();
     else if (openSlug) closeInside();
   } else if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("car")) {

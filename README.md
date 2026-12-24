@@ -32,7 +32,10 @@ The app reads `~/NightTrain` (or `$NIGHT_TRAIN_DIR`) and redraws whenever a file
     status.md                where we're at (short, overwritten)
     log/YYYY-MM-DD-topic.md  one small file per work session
     images/                  optional screenshots
+    context/                 hand-made context for Claude; handoff.md first
 ```
+
+**Context for Claude.** Inside each carriage there's a "Context for Claude" card. It holds short files (handoff.md first: where things stand, key decisions, next step, gotchas) that Claude reads before anything else, so a new session can carry on without rereading old chats. Write or edit them right in the app, drop .md or .txt files onto a carriage, or use "Copy prompt for Claude" to start a session pointed at them. Removed files go to `context/.removed/`.
 
 Many small files on purpose: Claude can read or change exactly the piece it needs. The `night-train` Claude skill describes the exact templates and steps for adding and updating projects. A file that's half written or broken never takes the train down; the app shows a "files need a look" chip instead.
 

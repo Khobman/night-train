@@ -167,3 +167,33 @@ ul.checks li.done { color: #7a6a5a; text-decoration: line-through; text-decorati
   .strip, .car .body, .wheel, .puff, .twinkle, .beam, #snow i, .glow { animation: none !important; }
   #world, .inside, .map-wrap { transition: none !important; }
 }
+
+/* ---------- context for Claude ---------- */
+.context { grid-column: 1 / -1; background: #f4ecdb; }
+.ctx-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.ctx-head .sub { margin: 0 0 10px !important; max-width: 620px; }
+.ctx-buttons { display: flex; gap: 8px; flex: none; }
+.ghost.dark { color: #4a2e1a; background: #fbf3e1; border-color: #c9a878; }
+.ghost.dark:hover { background: #efe2c6; }
+.primary { border: none; background: #7a2e3a; color: #fbf3e1; padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+.primary:hover { background: #8e3644; }
+.ctx-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ctx-tab { display: grid; text-align: left; gap: 1px; padding: 8px 12px; border-radius: 8px; border: 1px solid #d9c3a0; background: #fbf3e1; color: #3a2416; font: 600 14px var(--serif); }
+.ctx-tab small { font: 11px var(--sans); color: #9a8064; }
+.ctx-tab .start { font: 700 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: #7a2e3a; }
+.ctx-tab.on { background: #fff; border-color: #7a2e3a; box-shadow: 0 0 0 1px #7a2e3a; }
+.ctx-view { display: grid; gap: 10px; }
+.ctx-doc { background: #fff; border-radius: 6px; padding: 14px 18px; border: 1px solid #e6d6b8; max-height: 360px; overflow: auto; }
+.ctx-actions { display: flex; gap: 8px; }
+.ctx-editor { display: grid; gap: 10px; }
+.ctx-editor label { display: grid; gap: 4px; font-size: 12px; color: #7a5a3a; font-weight: 600; }
+.ctx-name { font: 14px var(--sans); padding: 7px 10px; border-radius: 8px; border: 1px solid #c9a878; background: #fff; color: var(--ink); max-width: 320px; }
+.ctx-name[readonly] { background: #f3e9d4; color: #7a5a3a; }
+.ctx-text { font: 13.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace; min-height: 300px; resize: vertical; padding: 12px 14px; border-radius: 8px; border: 1px solid #c9a878; background: #fff; color: var(--ink); }
+.ctx-text:focus, .ctx-name:focus { outline: 2px solid #7a2e3a55; border-color: #7a2e3a; }
+.ctx-empty { display: flex; gap: 16px; align-items: center; justify-content: space-between; background: #fff; border: 1px dashed #c9a878; border-radius: 6px; padding: 14px 18px; }
+.ctx-empty p { margin: 0; color: #5a4030; }
+body.dropping .papers { outline: 3px dashed #e9c46a; outline-offset: -12px; }
+body.dropping .car { opacity: .85; }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 20; background: #fbf3e1; color: var(--ink); padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 24px #0007; font-size: 13px; font-weight: 600; }
+.toast.bad { background: #b8562e; color: #fff; }

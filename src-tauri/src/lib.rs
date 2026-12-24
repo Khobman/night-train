@@ -24,7 +24,7 @@ fn get_train(root: State<Root>) -> train_core::Train {
 #[tauri::command]
 fn open_folder(app: AppHandle, root: State<Root>, slug: Option<String>) -> Result<(), String> {
     let path = match slug {
-        Some(slug) if is_safe_slug(&slug) => root.0.join("projects").join(slug),
+        Some(slug) if train_core::is_safe_slug(&slug) => root.0.join("projects").join(slug),
         Some(_) => return Err("Not a project folder name".into()),
         None => root.0.clone(),
     };
@@ -42,10 +42,22 @@ fn open_link(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
-fn is_safe_slug(slug: &str) -> bool {
-    !slug.is_empty()
-        && !slug.starts_with('.')
-        && slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+/// Creates or overwrites a context file in a project's `context/` folder.
+#[tauri::command]
+fn save_context(root: State<Root>, slug: String, name: String, text: String) -> Result<String, String> {
+    train_core::save_context(&root.0, &slug, &name, &text)
+}
+
+/// Copies a .md or .txt file dropped on the window into a project's context.
+#[tauri::command]
+fn import_context(root: State<Root>, slug: String, path: String) -> Result<String, String> {
+    train_core::import_context(&root.0, &slug, std::path::Path::new(&path))
+}
+
+/// Moves a context file into `context/.removed/`, where it can still be recovered.
+#[tauri::command]
+fn remove_context(root: State<Root>, slug: String, file: String) -> Result<(), String> {
+    train_core::remove_context(&root.0, &slug, &file)
 }
 
 pub fn run() {
@@ -73,7 +85,7 @@ pub fn run() {
             app.manage(Root(root));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_train, open_folder, open_link])
+        .invoke_handler(tauri::generate_handler![get_train, open_folder, open_link, save_context, import_context, remove_context])
         .run(tauri::generate_context!())
         .expect("error while running Night Train");
 }

@@ -37,7 +37,53 @@ function gauge(pct, trim) {
     <text x="60" y="44" text-anchor="middle" class="gauge-text">${pct}%</text></svg>`;
 }
 
-export function insideHTML(p, train, now) {
+export const HANDOFF_TEMPLATE = `# Handoff
+
+## Where things stand
+
+
+## Key decisions
+
+
+## Next step
+
+
+## Watch out for
+
+
+## Where things are
+`;
+
+/** The "Context for Claude" card: hand-made files Claude reads before anything else. */
+function contextHTML(p, ui) {
+  const files = p.context;
+  const sel = files.find(c => c.file === ui.ctxSel) || files[0];
+  const edit = ui.ctxEdit;
+  const tabs = files.map(c => `<button class="ctx-tab${!edit && sel && c.file === sel.file ? " on" : ""}" data-act="ctx-select" data-file="${esc(c.file)}">
+      ${c.file === "handoff.md" ? `<span class="start">Start here</span>` : ""}${esc(c.title)}<small>${esc(c.file)}</small></button>`).join("");
+  let body;
+  if (edit) {
+    body = `<div class="ctx-editor">
+      <label>File name <input class="ctx-name" value="${esc(edit.name)}" ${edit.file ? "readonly" : ""} placeholder="e.g. architecture" spellcheck="false"></label>
+      <textarea class="ctx-text" spellcheck="true" placeholder="Write what Claude should know before it starts…">${esc(edit.text)}</textarea>
+      <div class="ctx-actions"><button class="primary" data-act="ctx-save">Save</button><button class="ghost dark" data-act="ctx-cancel">Cancel</button></div>
+    </div>`;
+  } else if (sel) {
+    body = `<div class="ctx-view"><div class="ctx-doc">${md(sel.body) || `<p class="empty">This file is empty.</p>`}</div>
+      <div class="ctx-actions"><button class="ghost dark" data-act="ctx-edit" data-file="${esc(sel.file)}">Edit</button><button class="ghost dark" data-act="ctx-remove" data-file="${esc(sel.file)}">Remove</button></div></div>`;
+  } else {
+    body = `<div class="ctx-empty"><p>No context yet. A handoff file tells Claude where things stand, what was decided and what's next, so it doesn't have to reread old sessions.</p>
+      <button class="primary" data-act="ctx-new" data-handoff="1">Start a handoff</button></div>`;
+  }
+  return `<section class="paper context">
+    <div class="ctx-head"><div><h3>Context for Claude</h3><p class="sub">Claude reads these first, starting with the handoff, then carries on from there. Drop .md or .txt files anywhere in the carriage to add them.</p></div>
+      <div class="ctx-buttons"><button class="ghost dark" data-act="ctx-copy">Copy prompt for Claude</button><button class="ghost dark" data-act="ctx-new">New file</button></div></div>
+    ${files.length || edit ? `<div class="ctx-tabs">${tabs}${edit && !edit.file ? `<button class="ctx-tab on">New file<small>${esc(edit.name || "untitled")}</small></button>` : ""}</div>` : ""}
+    ${body}
+  </section>`;
+}
+
+export function insideHTML(p, train, now, ui = {}) {
   const group = train.groups.find(g => g.key === p.group);
   const livery = group?.livery || "#2b3a67";
   const trim = group?.trim || "#d9b45a";
@@ -83,6 +129,7 @@ export function insideHTML(p, train, now) {
       <button class="ghost" data-act="folder" data-slug="${esc(p.slug)}">Open folder</button>
     </header>
     <div class="grid">
+      ${contextHTML(p, ui)}
       <section class="paper about"><h3>What it is</h3>${md(p.about) || `<p class="empty">Nothing written yet.</p>`}</section>
       <section class="paper note"><h3>Where we're at</h3>${md(p.status_note) || `<p class="empty">No status yet.</p>`}</section>
       <section class="paper goals"><div class="goals-head"><h3>Goals</h3>${gauge(p.progress, trim)}</div><p class="sub">${done} of ${p.goals.length} met</p>${goals}</section>
